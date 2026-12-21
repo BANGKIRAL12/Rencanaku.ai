@@ -1,0 +1,6 @@
+{
+  "name": "Rencanaku.ai",
+  "description": "Aplikasi web lokal untuk merancang aplikasi dari ide hingga PRD.md, PLAN.md, DESIGN.md, dan prompt untuk AI agent.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

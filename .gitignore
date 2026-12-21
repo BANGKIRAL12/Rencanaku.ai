@@ -1,0 +1,11 @@
+node_modules/
+.next/
+data/
+data-dev/
+*.log
+.env*
+!.env.example
+coverage/
+playwright-report/
+test-results/
+.DS_Store

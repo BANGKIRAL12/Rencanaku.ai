@@ -1,0 +1,282 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { asc, desc, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { logger } from "@/lib/logger";
+import {
+  normalizeProjectStage,
+  PROJECT_TITLE_MAX_LENGTH,
+  PROJECT_TITLE_MIN_LENGTH,
+  type ProjectDetailResponse,
+  type ProjectRecord,
+  type ProjectSummary,
+} from "@/types/project";
+import { resolveDataDir, type AppDatabase } from "./client";
+import {
+  aiRuns,
+  documents,
+  features,
+  messages,
+  projects,
+  stackItems,
+} from "./schema";
+
+const SAFE_PROJECT_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+
+export const projectTitleSchema = z
+  .string({ error: "Judul proyek wajib diisi." })
+  .trim()
+  .min(
+    PROJECT_TITLE_MIN_LENGTH,
+    `Judul proyek minimal ${PROJECT_TITLE_MIN_LENGTH} karakter.`
+  )
+  .max(
+    PROJECT_TITLE_MAX_LENGTH,
+    `Judul proyek maksimal ${PROJECT_TITLE_MAX_LENGTH} karakter.`
+  );
+
+export const createProjectSchema = z.object({
+  title: projectTitleSchema,
+});
+
+export const updateProjectSchema = z.object({
+  title: projectTitleSchema.optional(),
+});
+
+export function isSafeProjectId(projectId: string): boolean {
+  return SAFE_PROJECT_ID_PATTERN.test(projectId);
+}
+
+export function resolveProjectUploadsDir(
+  projectId: string,
+  dataDirOverride?: string
+): string | null {
+  if (!isSafeProjectId(projectId)) {
+    return null;
+  }
+
+  const dataDir = resolveDataDir(dataDirOverride);
+  const uploadsBase = path.resolve(dataDir, "uploads");
+  const resolved = path.resolve(uploadsBase, projectId);
+
+  if (!resolved.startsWith(`${uploadsBase}${path.sep}`)) {
+    return null;
+  }
+
+  return resolved;
+}
+
+export function removeProjectUploadsDir(
+  projectId: string,
+  dataDirOverride?: string
+): boolean {
+  const targetDir = resolveProjectUploadsDir(projectId, dataDirOverride);
+  if (!targetDir) {
+    logger.warn("Lewati penghapusan folder lampiran dengan ID tidak valid");
+    return false;
+  }
+
+  try {
+    fs.rmSync(targetDir, { recursive: true, force: true });
+    return true;
+  } catch (error) {
+    logger.warn("Gagal menghapus folder lampiran proyek", {
+      projectId,
+      error,
+    });
+    return false;
+  }
+}
+
+function toProjectRecord(row: typeof projects.$inferSelect): ProjectRecord {
+  return {
+    id: row.id,
+    title: row.title,
+    stage: normalizeProjectStage(row.stage),
+    agent: row.agent,
+    model_id: row.model_id,
+    prd_extra_instructions: row.prd_extra_instructions,
+    running_run_id: row.running_run_id,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+export function listProjects(db: AppDatabase): ProjectSummary[] {
+  const rows = db
+    .select({
+      id: projects.id,
+      title: projects.title,
+      stage: projects.stage,
+      updated_at: projects.updated_at,
+    })
+    .from(projects)
+    .orderBy(desc(projects.updated_at), desc(projects.created_at))
+    .all();
+
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    stage: normalizeProjectStage(row.stage),
+    updated_at: row.updated_at,
+  }));
+}
+
+export function createProject(
+  db: AppDatabase,
+  input: { title: string; now?: Date }
+): ProjectRecord {
+  const nowIso = (input.now ?? new Date()).toISOString();
+  const id = crypto.randomUUID();
+
+  const inserted = db
+    .insert(projects)
+    .values({
+      id,
+      title: input.title,
+      stage: "analisis",
+      agent: "opencode",
+      created_at: nowIso,
+      updated_at: nowIso,
+    })
+    .returning()
+    .get();
+
+  return toProjectRecord(inserted);
+}
+
+export function getProjectById(
+  db: AppDatabase,
+  projectId: string
+): ProjectRecord | null {
+  if (!isSafeProjectId(projectId)) {
+    return null;
+  }
+
+  const row = db
+    .select()
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .get();
+
+  return row ? toProjectRecord(row) : null;
+}
+
+export function getProjectDetail(
+  db: AppDatabase,
+  projectId: string
+): ProjectDetailResponse | null {
+  const project = getProjectById(db, projectId);
+  if (!project) {
+    return null;
+  }
+
+  const projectMessages = db
+    .select()
+    .from(messages)
+    .where(eq(messages.project_id, projectId))
+    .orderBy(asc(messages.seq))
+    .all();
+
+  const projectFeatures = db
+    .select()
+    .from(features)
+    .where(eq(features.project_id, projectId))
+    .orderBy(asc(features.position), asc(features.code))
+    .all();
+
+  const projectStack = db
+    .select()
+    .from(stackItems)
+    .where(eq(stackItems.project_id, projectId))
+    .orderBy(asc(stackItems.position))
+    .all();
+
+  const projectDocuments = db
+    .select({
+      id: documents.id,
+      type: documents.type,
+      status: documents.status,
+      stale: documents.stale,
+      stale_reason: documents.stale_reason,
+      generated_at: documents.generated_at,
+      approved_at: documents.approved_at,
+      updated_at: documents.updated_at,
+    })
+    .from(documents)
+    .where(eq(documents.project_id, projectId))
+    .all();
+
+  const tokenRow = db
+    .select({
+      total: sql<number>`coalesce(sum(${aiRuns.tokens_in} + ${aiRuns.tokens_out}), 0)`,
+    })
+    .from(aiRuns)
+    .where(eq(aiRuns.project_id, projectId))
+    .get();
+
+  return {
+    project,
+    messages: projectMessages,
+    features: projectFeatures,
+    stack: projectStack,
+    documents: projectDocuments,
+    totalTokens: Number(tokenRow?.total ?? 0),
+  };
+}
+
+export function updateProject(
+  db: AppDatabase,
+  projectId: string,
+  input: { title?: string; now?: Date }
+): ProjectRecord | null {
+  if (!isSafeProjectId(projectId)) {
+    return null;
+  }
+
+  const existing = getProjectById(db, projectId);
+  if (!existing) {
+    return null;
+  }
+
+  if (input.title === undefined) {
+    return existing;
+  }
+
+  const nowIso = (input.now ?? new Date()).toISOString();
+  const updated = db
+    .update(projects)
+    .set({
+      title: input.title,
+      updated_at: nowIso,
+    })
+    .where(eq(projects.id, projectId))
+    .returning()
+    .get();
+
+  return updated ? toProjectRecord(updated) : null;
+}
+
+export function deleteProject(
+  db: AppDatabase,
+  projectId: string,
+  dataDirOverride?: string
+): boolean {
+  if (!isSafeProjectId(projectId)) {
+    return false;
+  }
+
+  const deleted = db
+    .delete(projects)
+    .where(eq(projects.id, projectId))
+    .returning({ id: projects.id })
+    .get();
+
+  if (!deleted) {
+    return false;
+  }
+
+  removeProjectUploadsDir(projectId, dataDirOverride);
+  return true;
+}
