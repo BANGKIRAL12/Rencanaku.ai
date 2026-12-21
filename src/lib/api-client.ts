@@ -4,6 +4,11 @@ import type {
   ProjectSummary,
 } from "@/types/project";
 import type {
+  ModelsListResponse,
+  UpdateModelInput,
+  UpdateModelResponse,
+} from "@/types/models";
+import type {
   SettingsResponse,
   TestConnectionInput,
   TestConnectionResponse,
@@ -218,3 +223,29 @@ export async function testGatewayModel(
     body: JSON.stringify(input),
   });
 }
+
+export async function listModels(): Promise<ModelsListResponse> {
+  return requestJson<ModelsListResponse>("/api/models", {
+    method: "GET",
+  });
+}
+
+export async function refreshModels(): Promise<ModelsListResponse> {
+  return requestJson<ModelsListResponse>("/api/models/refresh", {
+    method: "POST",
+  });
+}
+
+export async function updateModel(
+  id: string,
+  input: UpdateModelInput
+): Promise<UpdateModelResponse> {
+  return requestJson<UpdateModelResponse>(
+    `/api/models/${encodeURIComponent(id)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }
+  );
+}
+

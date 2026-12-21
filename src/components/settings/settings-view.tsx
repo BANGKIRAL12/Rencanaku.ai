@@ -7,6 +7,7 @@ import { STRINGS } from "@/lib/strings";
 import type { SettingsResponse } from "@/types/settings";
 import { GatewayCard } from "./gateway-card";
 import { GeneralCard } from "./general-card";
+import { ModelsCard } from "./models-card";
 import { SecurityCard } from "./security-card";
 
 function PendingSectionCard({
@@ -120,6 +121,8 @@ export function SettingsView() {
     return null;
   }
 
+  const gatewayKey = `${data.gateway.baseUrl}|${data.gateway.hasApiKey}|${data.gateway.apiKeyLast4 ?? ""}`;
+
   return (
     <div className="flex flex-col gap-6">
       <GatewayCard
@@ -128,9 +131,11 @@ export function SettingsView() {
         onUpdated={setData}
       />
 
-      <PendingSectionCard
-        title={STRINGS.settings.sections.model.title}
-        description={STRINGS.settings.sections.model.description}
+      <ModelsCard
+        key={gatewayKey}
+        gatewayConfigured={data.gateway.baseUrl.length > 0}
+        defaultModelId={data.defaultModelId}
+        onSettingsUpdated={setData}
       />
 
       <PendingSectionCard

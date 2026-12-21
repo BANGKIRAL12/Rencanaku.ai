@@ -158,6 +158,60 @@ export const STRINGS = {
       saveError: "Gagal menyimpan pengaturan gateway.",
       testError: "Gagal menjalankan pengujian gateway.",
     },
+    model: {
+      refreshButton: "Muat ulang daftar",
+      refreshSuccess: (count: number) =>
+        `Daftar model diperbarui (${count} model).`,
+      refreshWarningTitle: "Menampilkan daftar model dari cache",
+      refreshError: "Gagal memuat ulang daftar model.",
+      searchLabel: "Cari model",
+      searchPlaceholder: "Cari nama atau ID model...",
+      clearSearchAria: "Hapus pencarian model",
+      countSummary: (shown: number, total: number) =>
+        shown === total
+          ? `${total} model`
+          : `${shown} dari ${total} model`,
+      availableSummary: (available: number, unavailable: number) =>
+        unavailable > 0
+          ? `${available} tersedia · ${unavailable} tidak tersedia`
+          : `${available} tersedia`,
+      fromCacheLabel: "Dari cache",
+      gatewayMissingTitle: "Gateway belum diatur",
+      gatewayMissingDescription:
+        "Isi dan simpan Base URL pada bagian Gateway di atas untuk memuat daftar model.",
+      emptyTitle: "Belum ada model",
+      emptyDescription:
+        "Tekan Muat ulang daftar untuk mengambil model dari gateway.",
+      searchEmptyTitle: "Model tidak ditemukan",
+      searchEmptyDescription: (query: string) =>
+        `Tidak ada model yang cocok dengan "${query}".`,
+      loadErrorTitle: "Gagal memuat daftar model",
+      loadingLabel: "Memuat daftar model",
+      supportsImageLabel: "Mendukung gambar",
+      supportsImageAria: (name: string) =>
+        `Mendukung gambar untuk model ${name}`,
+      imageBadge: "Gambar",
+      manualBadge: "Manual",
+      autoBadge: "Otomatis",
+      unavailableBadge: "Tidak tersedia",
+      defaultBadge: "Default",
+      setDefaultButton: "Jadikan default",
+      setDefaultSuccess: (name: string) =>
+        `Model default diubah ke ${name}.`,
+      setDefaultError: "Gagal menyimpan model default.",
+      priceInLabel: "Harga masuk (USD / 1 juta token)",
+      priceOutLabel: "Harga keluar (USD / 1 juta token)",
+      pricePlaceholder: "Opsional",
+      priceInvalidError: "Masukkan angka 0 atau lebih (maksimal 10000).",
+      savePricesButton: "Simpan harga",
+      savePricesSuccess: (name: string) =>
+        `Pengaturan harga ${name} disimpan.`,
+      saveModelError: "Gagal menyimpan pengaturan model.",
+      imageUpdateSuccess: (name: string, enabled: boolean) =>
+        enabled
+          ? `Model ${name} ditandai mendukung gambar (manual).`
+          : `Model ${name} ditandai teks saja (manual).`,
+    },
     general: {
       speechLangLabel: "Bahasa suara default",
       speechLangPlaceholder: "id-ID",
