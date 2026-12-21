@@ -21,6 +21,7 @@ export {
   type SegmentedOption,
 } from "./segmented-control";
 export { Skeleton, type SkeletonProps } from "./skeleton";
+export { Switch, type SwitchProps } from "./switch";
 export { Tabs, TabsContent, TabsList, TabsTrigger, type TabsTriggerProps } from "./tabs";
 export { Textarea, type TextareaProps } from "./textarea";
 export { ThemeProvider, useTheme } from "./theme-provider";

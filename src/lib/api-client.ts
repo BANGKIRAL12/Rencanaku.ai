@@ -3,6 +3,14 @@ import type {
   ProjectRecord,
   ProjectSummary,
 } from "@/types/project";
+import type {
+  SettingsResponse,
+  TestConnectionInput,
+  TestConnectionResponse,
+  TestModelInput,
+  TestModelResponse,
+  UpdateSettingsInput,
+} from "@/types/settings";
 
 export interface ApiErrorPayload {
   code: string;
@@ -175,5 +183,38 @@ export async function updateProject(
 export async function deleteProject(id: string): Promise<void> {
   await requestJson<void>(`/api/projects/${encodeURIComponent(id)}`, {
     method: "DELETE",
+  });
+}
+
+export async function getSettings(): Promise<SettingsResponse> {
+  return requestJson<SettingsResponse>("/api/settings", {
+    method: "GET",
+  });
+}
+
+export async function updateSettings(
+  input: UpdateSettingsInput
+): Promise<SettingsResponse> {
+  return requestJson<SettingsResponse>("/api/settings", {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function testGatewayConnection(
+  input?: TestConnectionInput
+): Promise<TestConnectionResponse> {
+  return requestJson<TestConnectionResponse>("/api/settings/test-connection", {
+    method: "POST",
+    body: input ? JSON.stringify(input) : undefined,
+  });
+}
+
+export async function testGatewayModel(
+  input: TestModelInput
+): Promise<TestModelResponse> {
+  return requestJson<TestModelResponse>("/api/settings/test-model", {
+    method: "POST",
+    body: JSON.stringify(input),
   });
 }

@@ -85,6 +85,9 @@ export const STRINGS = {
   settings: {
     title: "Pengaturan",
     subtitle: "Konfigurasi aplikasi dikelompokkan per bagian di bawah ini.",
+    loadErrorTitle: "Gagal memuat pengaturan",
+    loadErrorDescription: "Periksa koneksi ke server lokal lalu coba lagi.",
+    loadingLabel: "Memuat pengaturan",
     sections: {
       gateway: {
         title: "Gateway",
@@ -110,6 +113,90 @@ export const STRINGS = {
         title: "Cadangan",
         description: "Unduh dan pulihkan cadangan database serta lampiran lokal.",
       },
+    },
+    gateway: {
+      nameLabel: "Nama gateway",
+      namePlaceholder: "Contoh: Gateway Utama",
+      nameHint: "Label untuk mengenali endpoint yang digunakan.",
+      baseUrlLabel: "Base URL",
+      baseUrlPlaceholder: "https://host/v1",
+      baseUrlHint:
+        "Wajib diawali http:// atau https:// (localhost diizinkan). Garis miring di akhir akan dinormalkan.",
+      baseUrlRequiredError:
+        "Base URL wajib diisi dengan awalan http:// atau https://.",
+      apiKeyLabel: "API key",
+      apiKeyPlaceholder: "Masukkan API key baru",
+      apiKeyStoredPlaceholder: "Biarkan kosong untuk mempertahankan key lama",
+      apiKeySavedHint: (last4: string | null) =>
+        last4
+          ? `Key tersimpan (berakhiran ${last4}). Kosongkan kolom untuk mempertahankan key lama.`
+          : "Key tersimpan terenkripsi. Kosongkan kolom untuk mempertahankan key lama.",
+      apiKeyEmptyHint:
+        "Key dienkripsi di server lokal dan tidak pernah ditampilkan kembali ke browser.",
+      apiKeyStatusSaved: (last4: string | null) =>
+        last4 ? `Tersimpan · ••••${last4}` : "Tersimpan",
+      apiKeyStatusEmpty: "Belum diatur",
+      clearApiKey: "Hapus key",
+      clearApiKeyTitle: "Hapus API key gateway?",
+      clearApiKeyDescription:
+        "API key tersimpan akan dihapus dari server dan cache daftar model akan dikosongkan.",
+      clearApiKeySuccess: "API key gateway dihapus.",
+      testModelLabel: "Model untuk tes",
+      testModelPlaceholder: "Contoh: gpt-4o-mini",
+      testModelHint:
+        "Dipakai saat menekan tombol Tes model sebelum daftar model tersedia.",
+      testModelRequiredError: "Masukkan ID model terlebih dahulu.",
+      testConnection: "Tes koneksi",
+      testModel: "Tes model",
+      testConnectionSuccess: (count: number) =>
+        `Terhubung, ${count} model ditemukan.`,
+      testModelSuccess: (modelId: string, latencyMs: number) =>
+        `Model ${modelId} merespons dalam ${latencyMs} ms.`,
+      saveSuccess: "Pengaturan gateway disimpan.",
+      saveSuccessCacheCleared:
+        "Pengaturan gateway disimpan dan cache model dikosongkan.",
+      saveError: "Gagal menyimpan pengaturan gateway.",
+      testError: "Gagal menjalankan pengujian gateway.",
+    },
+    general: {
+      speechLangLabel: "Bahasa suara default",
+      speechLangPlaceholder: "id-ID",
+      speechLangHint: "Kode bahasa BCP-47 untuk input suara (contoh: id-ID, en-US).",
+      speechLangInvalidError:
+        "Format bahasa suara tidak valid (contoh: id-ID atau en-US).",
+      transcriptionModelLabel: "Model transkripsi gateway",
+      transcriptionModelPlaceholder: "whisper-1",
+      transcriptionModelHint:
+        "Kosongkan untuk menonaktifkan transkripsi audio lewat gateway.",
+      frameCountLabel: "Jumlah frame video default",
+      frameCountHint: "Rentang 4 sampai 24 frame per rekaman layar (default 12).",
+      frameCountRangeError: "Jumlah frame harus antara 4 dan 24.",
+      contextBudgetLabel: "Anggaran konteks input (token)",
+      contextBudgetHint:
+        "Rentang 4000 sampai 200000 token per panggilan AI (default 24000).",
+      contextBudgetRangeError:
+        "Anggaran konteks harus antara 4000 dan 200000 token.",
+      autoReviewLabel: "Tinjau dokumen otomatis",
+      autoReviewDescription:
+        "Menjalankan satu putaran tinjauan tambahan setelah pemeriksa kelengkapan selesai.",
+      showCostLabel: "Tampilkan perkiraan biaya",
+      showCostDescription:
+        "Menampilkan perkiraan biaya token pada header proyek bila harga model tersedia.",
+      saveSuccess: "Pengaturan umum disimpan.",
+      saveError: "Gagal menyimpan pengaturan umum.",
+    },
+    security: {
+      currentLabel: "Password saat ini",
+      currentPlaceholder: "Masukkan password saat ini",
+      currentRequiredError: "Password saat ini wajib diisi.",
+      nextLabel: "Password baru",
+      nextPlaceholder: "Minimal 10 karakter",
+      nextHint:
+        "Minimal 10 karakter. Sesi perangkat lain akan otomatis berakhir setelah password diubah.",
+      confirmLabel: "Konfirmasi password baru",
+      confirmPlaceholder: "Ulangi password baru",
+      saveSuccess: "Password berhasil diubah.",
+      saveError: "Gagal mengubah password.",
     },
     sectionPending: "Formulir bagian ini disiapkan pada langkah berikutnya.",
   },

@@ -1,14 +1,6 @@
+import { SettingsView } from "@/components/settings/settings-view";
 import { AppShell } from "@/components/sidebar/app-shell";
 import { STRINGS } from "@/lib/strings";
-
-const SETTINGS_SECTIONS = [
-  STRINGS.settings.sections.gateway,
-  STRINGS.settings.sections.model,
-  STRINGS.settings.sections.search,
-  STRINGS.settings.sections.general,
-  STRINGS.settings.sections.security,
-  STRINGS.settings.sections.backup,
-] as const;
 
 export default function SettingsPage() {
   return (
@@ -24,22 +16,7 @@ export default function SettingsPage() {
             </p>
           </div>
 
-          <div className="flex flex-col gap-6">
-            {SETTINGS_SECTIONS.map((section) => (
-              <section
-                key={section.title}
-                className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-4 md:p-6"
-              >
-                <h2 className="text-xl font-semibold text-text">
-                  {section.title}
-                </h2>
-                <p className="text-sm text-text-muted">{section.description}</p>
-                <p className="text-xs text-text-muted">
-                  {STRINGS.settings.sectionPending}
-                </p>
-              </section>
-            ))}
-          </div>
+          <SettingsView />
         </div>
       </main>
     </AppShell>
