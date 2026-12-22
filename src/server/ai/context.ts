@@ -526,7 +526,13 @@ function loadLockedFeatures(
       effort: features.effort,
     })
     .from(features)
-    .where(and(eq(features.project_id, projectId), eq(features.locked, 1)))
+    .where(
+      and(
+        eq(features.project_id, projectId),
+        eq(features.locked, 1),
+        eq(features.selected, 1)
+      )
+    )
     .orderBy(asc(features.position), asc(features.code))
     .all();
 }

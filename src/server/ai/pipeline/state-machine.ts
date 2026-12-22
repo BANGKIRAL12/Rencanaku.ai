@@ -25,11 +25,13 @@ export const NEXT_STAGE_MAP: Record<ProjectStage, ProjectStage | null> = {
 };
 
 /**
- * Aksi yang aktif pada Step S-15. Aksi tahap berikutnya sudah ada di union
+ * Aksi yang aktif hingga Step S-17. Aksi tahap berikutnya sudah ada di union
  * agar penolakan tahap yang salah mengembalikan 409 CONFLICT.
  */
 export const ACTIVE_ACTIONS: ReadonlySet<ProjectActionName> = new Set([
   "proceed",
+  "submit_features",
+  "confirm_features",
 ]);
 
 export function getStageIndex(stage: ProjectStage): number {

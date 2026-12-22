@@ -80,6 +80,10 @@ function detectRole(body) {
     return "router";
   };
 
+  if (systemText.includes("[fitur_final]")) {
+    return "fitur_final";
+  }
+
   const roleMatch = systemText.match(/\[ROLE:([a-z0-9_-]+)\]/i);
   if (roleMatch && roleMatch[1]) {
     const matchedRole = roleMatch[1].toLowerCase();
@@ -99,6 +103,180 @@ function detectRole(body) {
     return "fitur";
   }
   return "default";
+}
+
+function buildDynamicFiturBatch(body, fallbackFixture) {
+  const messages = Array.isArray(body?.messages) ? body.messages : [];
+  const userText = messages
+    .filter((m) => m?.role === "user")
+    .map((m) => (typeof m.content === "string" ? m.content : ""))
+    .join("\n");
+
+  const catMatch = userText.match(/Kategori:\s*([^\n]+)/i);
+  const countMatch = userText.match(/Jumlah:\s*(\d+)/i);
+  const isRevise = /Instruksi revisi dari pengguna:/i.test(userText);
+
+  if (!catMatch && !countMatch) {
+    return fallbackFixture;
+  }
+
+  const category = (catMatch?.[1] || "Fitur Umum").trim();
+  const requestedCount = Math.max(
+    1,
+    Math.min(25, Number.parseInt(countMatch?.[1] || "6", 10) || 6)
+  );
+  const suffixTag = isRevise ? " Revisi" : "";
+  const efforts = ["R", "S", "T"];
+  const slug = category
+    .replace(/[^a-zA-Z0-9\s]/g, "")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .join(" ");
+
+  const features = [];
+  for (let i = 1; i <= requestedCount; i += 1) {
+    const isUser = i <= 2;
+    const isMvp = i <= Math.ceil(requestedCount * 0.6);
+    const name = `${slug} Fitur ${i}${suffixTag}`.slice(0, 60);
+    features.push({
+      name,
+      description: `Kemampuan ${name.toLowerCase()} pada kategori ${category} untuk alur aplikasi pengguna.`.slice(
+        0,
+        200
+      ),
+      category,
+      tier: isMvp ? "MVP" : "Lanjutan",
+      effort: efforts[(i - 1) % efforts.length],
+      source: isUser ? "user" : "ai",
+    });
+  }
+
+  return { features };
+}
+
+function buildDynamicFiturFinalRevision(body) {
+  const messages = Array.isArray(body?.messages) ? body.messages : [];
+  const userText = messages
+    .filter((m) => m?.role === "user")
+    .map((m) => (typeof m.content === "string" ? m.content : ""))
+    .join("\n");
+
+  const existingByCode = new Map();
+  const listMatch = userText.match(
+    /Daftar fitur saat ini:\n([\s\S]*?)(?:\n\nFitur tambahan dicentang:|$)/i
+  );
+  if (listMatch && listMatch[1]) {
+    for (const line of listMatch[1].split("\n")) {
+      const m = line.match(/^(F-\d+)\s+\[([^/]+)\/[^/]+\/[^\]]+\]\s+(.+?)\s+—\s+(.+)$/i);
+      if (m) {
+        const num = Number.parseInt(m[1].slice(2), 10);
+        const canonical = `F-${String(num).padStart(3, "0")}`;
+        existingByCode.set(canonical, {
+          code: canonical,
+          category: m[2].trim(),
+          name: m[3].trim(),
+          description: m[4].trim(),
+        });
+      }
+    }
+  }
+
+  const extras = [];
+  const extrasMatch = userText.match(
+    /Fitur tambahan dicentang:\n([\s\S]*?)(?:\n\nCatatan pengguna:|$)/i
+  );
+  if (extrasMatch && extrasMatch[1] && !extrasMatch[1].includes("(tidak ada)")) {
+    for (const line of extrasMatch[1].split("\n")) {
+      const cleaned = line.replace(/^-\s*/, "").trim();
+      if (cleaned) {
+        extras.push(cleaned);
+      }
+    }
+  }
+
+  const noteMatch = userText.match(
+    /Catatan pengguna:\n([\s\S]*?)(?:\n\nTerapkan catatan pengguna|$)/i
+  );
+  const rawNote = noteMatch && noteMatch[1] ? noteMatch[1].trim() : "";
+  const note = rawNote === "(tidak ada catatan)" ? "" : rawNote;
+
+  const refCodes = [];
+  const refRegex = /\bF-(\d+)\b/gi;
+  let match;
+  while ((match = refRegex.exec(note)) !== null) {
+    const num = Number.parseInt(match[1], 10);
+    if (Number.isSafeInteger(num) && num > 0) {
+      const canonical = `F-${String(num).padStart(3, "0")}`;
+      if (!refCodes.includes(canonical)) {
+        refCodes.push(canonical);
+      }
+    }
+  }
+
+  const unknownCodes = refCodes.filter((code) => !existingByCode.has(code));
+  if (unknownCodes.length > 0) {
+    return {
+      needsClarification: true,
+      clarificationQuestion: `Saya tidak menemukan kode fitur ${unknownCodes.join(", ")} pada daftar fitur saat ini. Mohon konfirmasi kode fitur yang dimaksud.`,
+      updates: [],
+      additions: [],
+    };
+  }
+
+  const updates = [];
+  for (const code of refCodes) {
+    const existing = existingByCode.get(code);
+    if (!existing) continue;
+    const renameMatch = note.match(
+      new RegExp(`${code}[^\\n]*?(?:ubah\\s+nama\\s+(?:jadi|menjadi)|ganti\\s+(?:nama\\s+)?(?:jadi|menjadi))\\s+["']?([^"'.\\n]+)["']?`, "i")
+    );
+    const nextName = renameMatch && renameMatch[1]
+      ? renameMatch[1].trim().slice(0, 60)
+      : existing.name;
+    const nextDescription = `Disesuaikan berdasarkan catatan: ${note}`.slice(0, 200);
+    updates.push({
+      code: existing.code,
+      ...(nextName !== existing.name ? { name: nextName } : {}),
+      description: nextDescription,
+      reason: `Diterapkan dari catatan pengguna untuk ${existing.code}.`,
+    });
+  }
+
+  const additions = extras.map((text) => ({
+    name: text.slice(0, 60),
+    description: `Fitur tambahan dari pengguna: ${text}`.slice(0, 200),
+    category: "Fitur Tambahan",
+    tier: "MVP",
+    effort: "S",
+    source: "user",
+    reason: "Ditambahkan dari daftar fitur tambahan tercentang.",
+  }));
+
+  if (additions.length === 0 && /tambah(?:kan)?\s+fitur\s+/i.test(note)) {
+    const addMatch = note.match(
+      /tambah(?:kan)?\s+fitur\s+["']?([^"',.\n]+?)(?:\s+(?:dan|serta)\b|\s*["',.\n]|$)/i
+    );
+    if (addMatch && addMatch[1]) {
+      const featureName = addMatch[1].trim().slice(0, 60);
+      additions.push({
+        name: featureName,
+        description: `Fitur tambahan sesuai catatan pengguna: ${featureName}`.slice(0, 200),
+        category: "Fitur Tambahan",
+        tier: "MVP",
+        effort: "S",
+        source: "user",
+        reason: "Ditambahkan dari catatan pengguna.",
+      });
+    }
+  }
+
+  return {
+    needsClarification: false,
+    updates,
+    additions,
+    summaryNote: "Catatan pengguna berhasil diterapkan ke daftar fitur.",
+  };
 }
 
 function sendJson(res, status, payload) {
@@ -475,7 +653,12 @@ export function createMockGatewayServer(options = {}) {
             });
             return;
           }
-          const payload = scenarios.normal.roles[role] ?? scenarios.normal.roles.router;
+          const payload =
+            role === "fitur"
+              ? buildDynamicFiturBatch(body, scenarios.normal.roles.fitur)
+              : role === "fitur_final"
+                ? buildDynamicFiturFinalRevision(body)
+                : (scenarios.normal.roles[role] ?? scenarios.normal.roles.router);
           sendChatCompletionJson(res, {
             model: body.model,
             content: JSON.stringify(payload),
@@ -548,7 +731,12 @@ export function createMockGatewayServer(options = {}) {
         }
 
         // Skenario default: normal
-        const structuredPayload = scenarios.normal.roles[role];
+        const structuredPayload =
+          role === "fitur"
+            ? buildDynamicFiturBatch(body, scenarios.normal.roles.fitur)
+            : role === "fitur_final"
+              ? buildDynamicFiturFinalRevision(body)
+              : scenarios.normal.roles[role];
         const isTextRolePayload = typeof structuredPayload === "string";
         const wantsJson =
           !isTextRolePayload &&

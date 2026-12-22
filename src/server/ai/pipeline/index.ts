@@ -24,3 +24,22 @@ export {
   type AnalisisTransitionIntent,
   type AnalisisTransitionTrigger,
 } from "./analisis";
+export {
+  clampFeatureCount,
+  detectProjectScaleFromText,
+  generateFeatureListPipeline,
+  getCategoryBatchPlan,
+  type CategoryBatchPlan,
+  type GenerateFeatureListOptions,
+  type GenerateFeatureListResult,
+} from "./fitur";
+export {
+  applyFeatureNotesPipeline,
+  confirmFinalFeatures,
+  FEATURES_FINAL_DECISION_KEY,
+  FEATURES_PENDING_CLARIFICATION_KEY,
+  hasPendingFeatureClarification,
+  type ApplyFeatureNotesOptions,
+  type ApplyFeatureNotesResult,
+  type ConfirmFinalFeaturesResult,
+} from "./fitur-final";

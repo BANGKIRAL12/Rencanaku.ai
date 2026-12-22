@@ -31,6 +31,7 @@ export interface MessageViewProps {
   proceedLoading?: boolean;
   onProceedToFeatures?: () => void;
   error?: { code: string; message: string } | null;
+  cardNode?: React.ReactNode;
   attachments?: ChatMessageAttachment[];
   onRetry?: () => void;
   className?: string;
@@ -257,6 +258,7 @@ export function MessageView({
   proceedLoading = false,
   onProceedToFeatures,
   error = null,
+  cardNode = null,
   attachments,
   onRetry,
   className,
@@ -338,7 +340,9 @@ export function MessageView({
       data-stage-anchor={stageAnchor ?? undefined}
       className={cn("flex w-full flex-col gap-2 scroll-mt-4", className)}
     >
-      {content.length > 0 ? (
+      {cardNode ? (
+        <div className="w-full">{cardNode}</div>
+      ) : content.length > 0 ? (
         <div className="w-full text-base text-text break-words">
           <ReactMarkdown
             remarkPlugins={[remarkGfm]}
@@ -349,7 +353,7 @@ export function MessageView({
         </div>
       ) : null}
 
-      {isStreaming ? (
+      {cardNode ? null : isStreaming ? (
         <p className="text-xs font-medium text-text-muted">
           {STRINGS.chat.writing}
         </p>

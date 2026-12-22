@@ -82,6 +82,18 @@ export function upsertProjectDecision(
     .run();
 }
 
+export function deleteProjectDecision(
+  db: AppDatabase,
+  projectId: string,
+  key: string
+): boolean {
+  const res = db
+    .delete(decisions)
+    .where(and(eq(decisions.project_id, projectId), eq(decisions.key, key)))
+    .run();
+  return res.changes > 0;
+}
+
 export function getStageConversationSummary(
   db: AppDatabase,
   projectId: string,

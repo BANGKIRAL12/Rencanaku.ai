@@ -6,6 +6,8 @@ export interface WorkspaceMessageMetadata {
   seq?: number;
   kind?: "text" | "card";
   cardType?: string | null;
+  payloadJson?: string | null;
+  stateJson?: string | null;
   interrupted?: boolean;
   superseded?: boolean;
   errorCode?: string;
@@ -90,6 +92,8 @@ export interface RencanakuChatTransportOptions {
   projectId: string;
   onUnauthorized?: () => void;
   onUsage?: (usage: { in: number; out: number; estimated: boolean }) => void;
+  onProgress?: (progress: { step: number; total: number; label: string }) => void;
+  onCard?: (card: { messageId: string; cardType: string; payload: unknown }) => void;
   onMeta?: (meta: { runId: string }) => void;
   onDone?: (payload: { messageId?: string }) => void;
   onErrorEvent?: (error: ChatTransportErrorPayload) => void;
@@ -251,6 +255,27 @@ export function createRencanakuChatTransport(
                     type: "text-delta",
                     id: textPartId,
                     delta: text,
+                  });
+                }
+                break;
+              }
+              case "progress": {
+                const step = typeof parsed.step === "number" ? parsed.step : 0;
+                const total = typeof parsed.total === "number" ? parsed.total : 1;
+                const label = typeof parsed.label === "string" ? parsed.label : "";
+                options.onProgress?.({ step, total, label });
+                break;
+              }
+              case "card": {
+                const messageId =
+                  typeof parsed.messageId === "string" ? parsed.messageId : "";
+                const cardType =
+                  typeof parsed.cardType === "string" ? parsed.cardType : "";
+                if (messageId && cardType) {
+                  options.onCard?.({
+                    messageId,
+                    cardType,
+                    payload: parsed.payload,
                   });
                 }
                 break;

@@ -356,7 +356,9 @@ describe("integrasi mesin tahap dan tahap Analisis", () => {
     const proceedEvents = await sendChat(p1, "Oke lanjut saja.");
     expect(proceedEvents[proceedEvents.length - 1]?.event).toBe("done");
     const proceedStats = await mock!.getStats();
-    expect(proceedStats.requestLog.map((r) => r.role)).toEqual(["router"]);
+    expect(proceedStats.requestLog[0]?.role).toBe("router");
+    expect(proceedStats.requestLog.slice(1).length).toBeGreaterThanOrEqual(1);
+    expect(proceedStats.requestLog.slice(1).every((r) => r.role === "fitur")).toBe(true);
     expect(getProjectById(getDb(), p1)?.stage).toBe("fitur");
     const proceedDecision = getProjectDecision<AnalisisDescriptionDecision>(
       getDb(),
@@ -376,7 +378,9 @@ describe("integrasi mesin tahap dan tahap Analisis", () => {
     const reviseEvents = await sendChat(p2, "Ubah fokus utamanya untuk pelanggan kontraktor.");
     expect(reviseEvents[reviseEvents.length - 1]?.event).toBe("done");
     const reviseStats = await mock!.getStats();
-    expect(reviseStats.requestLog.map((r) => r.role)).toEqual(["router_revise"]);
+    expect(reviseStats.requestLog[0]?.role).toBe("router_revise");
+    expect(reviseStats.requestLog.slice(1).length).toBeGreaterThanOrEqual(1);
+    expect(reviseStats.requestLog.slice(1).every((r) => r.role === "fitur")).toBe(true);
     expect(getProjectById(getDb(), p2)?.stage).toBe("fitur");
     const reviseDecision = getProjectDecision<AnalisisDescriptionDecision>(
       getDb(),
@@ -478,7 +482,7 @@ describe("integrasi mesin tahap dan tahap Analisis", () => {
     const names = events.map((ev) => ev.event);
     expect(names[0]).toBe("meta");
     expect(names).toContain("progress");
-    expect(names).toContain("delta");
+    expect(names).toContain("card");
     expect(names[names.length - 1]).toBe("done");
 
     expect(getProjectById(getDb(), projectId)?.stage).toBe("fitur");

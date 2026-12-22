@@ -45,6 +45,52 @@ export const featureBatchSchema = z.object({
     .max(25, "Batch fitur maksimal memuat 25 item."),
 });
 
+export const featureFinalUpdateSchema = z.object({
+  code: z
+    .string({ error: "Kode fitur wajib diisi." })
+    .trim()
+    .min(1, "Kode fitur tidak boleh kosong."),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Nama fitur tidak boleh kosong.")
+    .max(60, "Nama fitur maksimal 60 karakter.")
+    .optional(),
+  description: z
+    .string()
+    .trim()
+    .min(1, "Deskripsi fitur tidak boleh kosong.")
+    .max(200, "Deskripsi fitur maksimal 200 karakter.")
+    .optional(),
+  reason: z.string().trim().min(1, "Ringkasan perubahan wajib diisi.").max(200),
+});
+
+export const featureFinalAdditionSchema = z.object({
+  name: z
+    .string({ error: "Nama fitur tambahan wajib diisi." })
+    .trim()
+    .min(1, "Nama fitur tambahan tidak boleh kosong.")
+    .max(60, "Nama fitur maksimal 60 karakter."),
+  description: z
+    .string({ error: "Deskripsi fitur tambahan wajib diisi." })
+    .trim()
+    .min(1, "Deskripsi fitur tambahan tidak boleh kosong.")
+    .max(200, "Deskripsi fitur maksimal 200 karakter."),
+  category: z.string().trim().min(1, "Kategori wajib diisi.").max(80),
+  tier: z.enum(["MVP", "Lanjutan"]).default("MVP"),
+  effort: effortLevelSchema.default("S"),
+  source: z.literal("user").default("user"),
+  reason: z.string().trim().max(200).optional(),
+});
+
+export const featureFinalRevisionSchema = z.object({
+  needsClarification: z.boolean().default(false),
+  clarificationQuestion: z.string().trim().max(1000).optional(),
+  updates: z.array(featureFinalUpdateSchema).max(50).default([]),
+  additions: z.array(featureFinalAdditionSchema).max(50).default([]),
+  summaryNote: z.string().trim().max(500).optional(),
+});
+
 export const stackQuestionOptionSchema = z.object({
   value: z.string().trim().min(1, "Nilai opsi tidak boleh kosong."),
   label: z.string().trim().min(1, "Label opsi tidak boleh kosong."),
@@ -237,6 +283,9 @@ export const AI_SCHEMAS = {
 
 export type RouterResult = z.infer<typeof routerResultSchema>;
 export type FeatureBatch = z.infer<typeof featureBatchSchema>;
+export type FeatureFinalRevisionResult = z.infer<
+  typeof featureFinalRevisionSchema
+>;
 export type StackQuestions = z.infer<typeof stackQuestionsSchema>;
 export type StackCandidates = z.infer<typeof stackCandidatesSchema>;
 export type StackPlan = z.infer<typeof stackPlanSchema>;

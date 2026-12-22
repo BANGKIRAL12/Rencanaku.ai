@@ -125,10 +125,16 @@ describe("state-machine tahap proyek", () => {
       }
     }
 
-    // Aksi cocok tahap tetapi belum aktif di Step S-15 tetap 409 CONFLICT
+    // confirm_features sudah aktif sejak Step S-17
     expect(isActionAllowedForStage("fitur", { action: "confirm_features" })).toBe(true);
+    expect(() =>
+      assertActionAllowedForStage("fitur", { action: "confirm_features" })
+    ).not.toThrow();
+
+    // Aksi cocok tahap tetapi belum aktif (Step S-18+) tetap 409 CONFLICT
+    expect(isActionAllowedForStage("verifikasi", { action: "approve_stack" })).toBe(true);
     try {
-      assertActionAllowedForStage("fitur", { action: "confirm_features" });
+      assertActionAllowedForStage("verifikasi", { action: "approve_stack" });
       expect.fail("Seharusnya melempar CONFLICT");
     } catch (error) {
       expect((error as AiGatewayError).status).toBe(409);

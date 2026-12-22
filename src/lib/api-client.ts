@@ -218,6 +218,22 @@ export async function cancelProjectRun(id: string): Promise<void> {
   );
 }
 
+export async function updateCardState(
+  projectId: string,
+  messageId: string,
+  state: unknown,
+  options?: { signal?: AbortSignal }
+): Promise<void> {
+  await requestJson<void>(
+    `/api/projects/${encodeURIComponent(projectId)}/cards/${encodeURIComponent(messageId)}/state`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ state }),
+      signal: options?.signal,
+    }
+  );
+}
+
 export interface RunProjectActionResult {
   messageId?: string;
 }
@@ -225,7 +241,11 @@ export interface RunProjectActionResult {
 export async function runProjectAction(
   projectId: string,
   payload: ProjectActionPayload,
-  options?: { signal?: AbortSignal }
+  options?: {
+    signal?: AbortSignal;
+    onProgress?: (progress: { step: number; total: number; label: string }) => void;
+    onCard?: (card: { messageId: string; cardType: string; payload: unknown }) => void;
+  }
 ): Promise<RunProjectActionResult> {
   const response = await fetch(
     `/api/projects/${encodeURIComponent(projectId)}/actions`,
@@ -275,6 +295,25 @@ export async function runProjectAction(
         throw new ApiClientError(code === "CONFLICT" ? 409 : 500, {
           code,
           message,
+        });
+      }
+
+      if (ev.event === "progress") {
+        const step = typeof parsed.step === "number" ? parsed.step : 0;
+        const total = typeof parsed.total === "number" ? parsed.total : 1;
+        const label = typeof parsed.label === "string" ? parsed.label : "";
+        options?.onProgress?.({ step, total, label });
+      }
+
+      if (
+        ev.event === "card" &&
+        typeof parsed.messageId === "string" &&
+        typeof parsed.cardType === "string"
+      ) {
+        options?.onCard?.({
+          messageId: parsed.messageId,
+          cardType: parsed.cardType,
+          payload: parsed.payload,
         });
       }
 

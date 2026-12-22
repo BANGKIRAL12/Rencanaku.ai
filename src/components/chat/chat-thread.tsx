@@ -2,10 +2,22 @@
 
 import * as React from "react";
 import { ArrowDown, MessageSquare } from "lucide-react";
+import {
+  FeatureChecklistCard,
+  FeatureChecklistSkeleton,
+  FeatureFinalCard,
+  FeatureFinalSkeleton,
+} from "@/components/cards";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { STRINGS } from "@/lib/strings";
 import { cn } from "@/lib/utils";
+import {
+  parseFeatureCardPayload,
+  parseFeatureCardState,
+  parseFeatureFinalPayload,
+  parseFeatureFinalState,
+} from "@/types/features";
 import type { ChatMessageAttachment, ProjectStage } from "@/types/project";
 import { MessageView } from "./message-view";
 
@@ -14,6 +26,10 @@ export interface ThreadMessageItem {
   role: "user" | "assistant";
   content: string;
   kind?: "text" | "card";
+  cardType?: string | null;
+  payloadJson?: string | null;
+  stateJson?: string | null;
+  superseded?: boolean;
   stageAnchor?: ProjectStage | null;
   isStreaming?: boolean;
   interrupted?: boolean;
@@ -27,12 +43,26 @@ export interface StageScrollRequest {
 }
 
 export interface ChatThreadProps {
+  projectId?: string;
   messages: ThreadMessageItem[];
   isStreaming: boolean;
   liveAnnouncement: string;
   showProceedButton?: boolean;
   proceedLoading?: boolean;
+  showFeatureSkeleton?: boolean;
+  showFeatureFinalSkeleton?: boolean;
+  progressLabel?: string | null;
   onProceedToFeatures?: () => void;
+  onFeatureSubmitted?: (
+    messageId: string,
+    selectedCount: number
+  ) => void | Promise<void>;
+  onFeaturesConfirmed?: (
+    messageId: string,
+    totalSelected: number
+  ) => void | Promise<void>;
+  onRequestFeatureEdit?: () => void;
+  onUnauthorized?: () => void;
   scrollRequest?: StageScrollRequest | null;
   onRetry?: () => void;
   className?: string;
@@ -41,12 +71,20 @@ export interface ChatThreadProps {
 const NEAR_BOTTOM_THRESHOLD_PX = 120;
 
 export function ChatThread({
+  projectId,
   messages,
   isStreaming,
   liveAnnouncement,
   showProceedButton = false,
   proceedLoading = false,
+  showFeatureSkeleton = false,
+  showFeatureFinalSkeleton = false,
+  progressLabel = null,
   onProceedToFeatures,
+  onFeatureSubmitted,
+  onFeaturesConfirmed,
+  onRequestFeatureEdit,
+  onUnauthorized,
   scrollRequest = null,
   onRetry,
   className,
@@ -84,7 +122,7 @@ export function ChatThread({
   }, []);
 
   const lastMessage = messages[messages.length - 1];
-  const scrollDependency = `${messages.length}:${lastMessage?.content.length ?? 0}:${isStreaming ? 1 : 0}`;
+  const scrollDependency = `${messages.length}:${lastMessage?.content.length ?? 0}:${isStreaming ? 1 : 0}:${showFeatureSkeleton ? 1 : 0}:${showFeatureFinalSkeleton ? 1 : 0}`;
 
   React.useEffect(() => {
     const el = scrollContainerRef.current;
@@ -148,7 +186,7 @@ export function ChatThread({
         className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8"
       >
         <div className="mx-auto flex w-full max-w-chat flex-col gap-6 pb-4">
-          {messages.length === 0 ? (
+          {messages.length === 0 && !showFeatureSkeleton && !showFeatureFinalSkeleton ? (
             <EmptyState
               className="py-12"
               icon={<MessageSquare className="size-8" strokeWidth={1.5} />}
@@ -156,30 +194,77 @@ export function ChatThread({
               description={STRINGS.chat.emptyDescription}
             />
           ) : (
-            messages.map((item, index) => {
-              const isLastAssistant = index === lastAssistantIndex;
-              const isLastAssistantText = index === lastAssistantTextIndex;
-              return (
-                <MessageView
-                  key={item.id}
-                  role={item.role}
-                  content={item.content}
-                  isStreaming={item.isStreaming}
-                  interrupted={item.interrupted}
-                  isLastAssistant={isLastAssistant && !isStreaming}
-                  canRetry={!isStreaming}
-                  stageAnchor={item.stageAnchor}
-                  showProceedButton={
-                    showProceedButton && isLastAssistantText && !isStreaming
-                  }
-                  proceedLoading={proceedLoading}
-                  onProceedToFeatures={onProceedToFeatures}
-                  error={item.error}
-                  attachments={item.attachments}
-                  onRetry={onRetry}
-                />
-              );
-            })
+            <>
+              {messages.map((item, index) => {
+                const isLastAssistant = index === lastAssistantIndex;
+                const isLastAssistantText = index === lastAssistantTextIndex;
+                const featurePayload =
+                  item.kind === "card" && item.cardType === "fitur" && projectId
+                    ? parseFeatureCardPayload(item.payloadJson)
+                    : null;
+                const featureFinalPayload =
+                  item.kind === "card" &&
+                  item.cardType === "fitur_final" &&
+                  projectId
+                    ? parseFeatureFinalPayload(item.payloadJson)
+                    : null;
+                const cardNode =
+                  featurePayload && projectId ? (
+                    <FeatureChecklistCard
+                      projectId={projectId}
+                      messageId={item.id}
+                      payload={featurePayload}
+                      initialState={parseFeatureCardState(
+                        item.stateJson,
+                        featurePayload
+                      )}
+                      superseded={item.superseded === true}
+                      disabled={isStreaming || proceedLoading}
+                      onSubmitted={onFeatureSubmitted}
+                      onUnauthorized={onUnauthorized}
+                    />
+                  ) : featureFinalPayload && projectId ? (
+                    <FeatureFinalCard
+                      projectId={projectId}
+                      messageId={item.id}
+                      payload={featureFinalPayload}
+                      initialState={parseFeatureFinalState(item.stateJson)}
+                      superseded={item.superseded === true}
+                      disabled={isStreaming || proceedLoading}
+                      onConfirmed={onFeaturesConfirmed}
+                      onEditAgain={onRequestFeatureEdit}
+                      onUnauthorized={onUnauthorized}
+                    />
+                  ) : null;
+
+                return (
+                  <MessageView
+                    key={item.id}
+                    role={item.role}
+                    content={item.content}
+                    isStreaming={item.isStreaming}
+                    interrupted={item.interrupted}
+                    isLastAssistant={isLastAssistant && !isStreaming}
+                    canRetry={!isStreaming}
+                    stageAnchor={item.stageAnchor}
+                    showProceedButton={
+                      showProceedButton && isLastAssistantText && !isStreaming
+                    }
+                    proceedLoading={proceedLoading}
+                    onProceedToFeatures={onProceedToFeatures}
+                    error={item.error}
+                    cardNode={cardNode}
+                    attachments={item.attachments}
+                    onRetry={onRetry}
+                  />
+                );
+              })}
+              {showFeatureSkeleton ? (
+                <FeatureChecklistSkeleton progressLabel={progressLabel} />
+              ) : showFeatureFinalSkeleton ? (
+                <FeatureFinalSkeleton progressLabel={progressLabel} />
+              ) : null}
+            </>
           )}
         </div>
       </div>

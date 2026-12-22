@@ -256,6 +256,7 @@ export interface InsertMessageInput {
   cardType?: MessageCardType | null;
   contentMd: string;
   payloadJson?: string | null;
+  stateJson?: string | null;
   interrupted?: boolean;
   contextPromptId?: string | null;
   modelId?: string | null;
@@ -292,7 +293,7 @@ export function insertMessageSequential(
           card_type: input.cardType ?? null,
           content_md: input.contentMd,
           payload_json: input.payloadJson ?? null,
-          state_json: null,
+          state_json: input.stateJson ?? null,
           superseded: 0,
           interrupted: input.interrupted ? 1 : 0,
           context_prompt_id: input.contextPromptId ?? null,
@@ -353,6 +354,96 @@ export function markMessagesSuperseded(
       )
     )
     .run();
+}
+
+export function getMessageById(
+  db: AppDatabase,
+  projectId: string,
+  messageId: string
+): ChatMessageRecord | null {
+  const row = db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.project_id, projectId), eq(messages.id, messageId)))
+    .get();
+  return row ? toMessageRecord(row) : null;
+}
+
+export function getActiveCardMessage(
+  db: AppDatabase,
+  projectId: string,
+  cardType: MessageCardType
+): ChatMessageRecord | null {
+  const row = db
+    .select()
+    .from(messages)
+    .where(
+      and(
+        eq(messages.project_id, projectId),
+        eq(messages.kind, "card"),
+        eq(messages.card_type, cardType),
+        eq(messages.superseded, 0)
+      )
+    )
+    .orderBy(desc(messages.seq))
+    .limit(1)
+    .get();
+  return row ? toMessageRecord(row) : null;
+}
+
+export function markCardsSupersededByType(
+  db: AppDatabase,
+  projectId: string,
+  cardType: MessageCardType
+): string[] {
+  const updated = db
+    .update(messages)
+    .set({ superseded: 1 })
+    .where(
+      and(
+        eq(messages.project_id, projectId),
+        eq(messages.kind, "card"),
+        eq(messages.card_type, cardType),
+        eq(messages.superseded, 0)
+      )
+    )
+    .returning({ id: messages.id })
+    .all();
+  return updated.map((row) => row.id);
+}
+
+export function updateMessageStateJson(
+  db: AppDatabase,
+  projectId: string,
+  messageId: string,
+  stateJson: string,
+  now: Date = new Date()
+): boolean {
+  const nowIso = now.toISOString();
+  return db.transaction(
+    (tx) => {
+      const res = tx
+        .update(messages)
+        .set({ state_json: stateJson })
+        .where(
+          and(
+            eq(messages.project_id, projectId),
+            eq(messages.id, messageId),
+            eq(messages.kind, "card")
+          )
+        )
+        .run();
+      if (res.changes === 0) {
+        return false;
+      }
+      tx.update(projects)
+        .set({ updated_at: nowIso })
+        .where(eq(projects.id, projectId))
+        .run();
+      return true;
+    },
+    { behavior: "immediate" }
+  );
 }
 
 export function getProjectTokenStats(

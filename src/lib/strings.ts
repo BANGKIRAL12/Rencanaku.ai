@@ -459,6 +459,8 @@ export const STRINGS = {
     markDone: "Tandai selesai",
     reportIssue: "Ada masalah?",
     proceedToFeatures: "Lanjut ke daftar fitur",
+    confirmFeatures: "Konfirmasi fitur",
+    editAgain: "Ubah lagi",
     generatePrd: "Buat PRD",
     generatePlan: "Buat PLAN",
     generateDesign: "Buat DESIGN.md",
@@ -475,6 +477,86 @@ export const STRINGS = {
     done: "Selesai",
     stale: "Perlu diperbarui",
     error: "Galat",
+  },
+  featureCard: {
+    title: "Daftar fitur",
+    loadingTitle: "Menyusun daftar fitur...",
+    loadingDefaultLabel: "Menyiapkan kategori fitur",
+    subtitle: (total: number, scaleLabel: string) =>
+      `${total} fitur · Skala ${scaleLabel}`,
+    selectedCount: (count: number) => `${count} dipilih`,
+    categoryCount: (selected: number, total: number) => `${selected}/${total}`,
+    selectAll: "Pilih semua",
+    clearAll: "Kosongkan",
+    selectAllAria: (category: string) => `Pilih semua fitur di ${category}`,
+    clearAllAria: (category: string) => `Kosongkan pilihan fitur di ${category}`,
+    sourceUserLabel: "Dari kamu",
+    effortLabel: (effort: "R" | "S" | "T") => {
+      if (effort === "R") return "Usaha Ringan";
+      if (effort === "T") return "Usaha Tinggi";
+      return "Usaha Sedang";
+    },
+    effortShort: (effort: "R" | "S" | "T") => `Usaha ${effort}`,
+    supersededBadge: "Digantikan",
+    supersededHint:
+      "Kartu ini telah digantikan oleh daftar fitur terbaru dan hanya dapat dibaca.",
+    submittedBadge: "Terkirim",
+    submittedHint:
+      "Pilihan fitur dari kartu ini sudah disimpan.",
+    extrasTitle: "Fitur tambahan",
+    extrasDescription:
+      "Tambahkan fitur lain yang belum ada di daftar (baris kosong akan diabaikan).",
+    extrasPlaceholder: "Contoh: Ekspor laporan ke format Excel",
+    extrasInputAria: (index: number) => `Nama fitur tambahan ${index + 1}`,
+    extrasCheckboxAria: (index: number) =>
+      `Pilih fitur tambahan ${index + 1}`,
+    extrasRemoveAria: (index: number) =>
+      `Hapus baris fitur tambahan ${index + 1}`,
+    addExtraRow: "Tambah baris",
+    extraCharCount: (current: number, max: number) => `${current}/${max}`,
+    noteLabel: "Catatan untuk AI",
+    notePlaceholder: "Contoh: F-007 ubah sedikit jadi bisa filter per minggu...",
+    noteHint:
+      "Gunakan kode fitur bila ingin meminta perubahan spesifik sebelum konfirmasi akhir.",
+    emptySelectionHint: "Pilih minimal 1 fitur untuk mengirim.",
+    savedStatus: "Tersimpan",
+    savingStatus: "Menyimpan...",
+    retryingStatus: (attempt: number, max: number) =>
+      `Belum tersimpan, mencoba lagi (${attempt}/${max})...`,
+    saveErrorStatus: "Gagal menyimpan otomatis.",
+    saveRetryButton: "Coba lagi",
+    submitError: "Gagal mengirim pilihan fitur.",
+    submitSuccessToast: (count: number) =>
+      `${count} fitur terpilih berhasil disimpan.`,
+  },
+  featureFinalCard: {
+    title: "Ringkasan fitur final",
+    loadingTitle: "Menyusun ringkasan fitur final...",
+    loadingDefaultLabel: "Menerapkan catatan pada daftar fitur",
+    subtitle: (totalSelected: number, totalCategories: number) =>
+      `${totalSelected} fitur terpilih · ${totalCategories} kategori`,
+    categoryCount: (count: number) => `${count} fitur`,
+    supersededBadge: "Digantikan",
+    supersededHint:
+      "Ringkasan ini telah digantikan oleh revisi terbaru dan hanya dapat dibaca.",
+    confirmedBadge: "Dikonfirmasi",
+    confirmedHint:
+      "Fitur final sudah dikunci dan menjadi acuan tahap berikutnya.",
+    changesTitle: (count: number) => `Perubahan yang diterapkan (${count})`,
+    noChanges:
+      "Tidak ada perubahan tambahan pada daftar fitur yang kamu pilih.",
+    changeUpdatedBadge: "Diubah",
+    changeAddedBadge: "Ditambahkan",
+    sourceUserLabel: "Dari kamu",
+    effortShort: (effort: "R" | "S" | "T") => `Usaha ${effort}`,
+    noteSummaryLabel: "Ringkasan catatan",
+    confirmHint:
+      "Setelah dikonfirmasi, fitur akan dikunci dan tahap berpindah ke Stack.",
+    editAgainHint:
+      "Tulis perubahan yang diinginkan pada kolom prompt di bawah.",
+    confirmError: "Gagal mengonfirmasi fitur final.",
+    confirmSuccessToast: (count: number) =>
+      `${count} fitur final dikonfirmasi dan dikunci.`,
   },
   toast: {
     regionLabel: "Notifikasi",

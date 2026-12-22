@@ -49,6 +49,7 @@ export interface PromptBoxProps {
   placeholder?: string;
   variant?: PromptBoxVariant;
   autoFocus?: boolean;
+  textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
   className?: string;
 }
 
@@ -111,9 +112,11 @@ export function PromptBox({
   placeholder = STRINGS.home.placeholder,
   variant = "home",
   autoFocus = false,
+  textareaRef: externalTextareaRef,
   className,
 }: PromptBoxProps) {
-  const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const internalTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const textareaRef = externalTextareaRef ?? internalTextareaRef;
   const errorId = React.useId();
   const dragDepthRef = React.useRef(0);
   const [isDragging, setIsDragging] = React.useState(false);
@@ -140,7 +143,7 @@ export function PromptBox({
     }
     element.style.height = "auto";
     element.style.height = `${element.scrollHeight}px`;
-  }, [value]);
+  }, [textareaRef, value]);
 
   const activeModel = React.useMemo(
     () => models.find((model) => model.id === selectedModelId) ?? null,

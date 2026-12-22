@@ -9,9 +9,11 @@ import {
 import { buildRoleContext } from "@/server/ai/context";
 import { streamTextFromGateway } from "@/server/ai/gateway";
 import {
+  applyFeatureNotesPipeline,
   attachImagesToLatestUserMessage,
   buildAnalisisExtraInstruction,
-  buildAnalisisTransitionText,
+  generateFeatureListPipeline,
+  hasPendingFeatureClarification,
   hasPriorAssistantReplyInAnalisis,
   saveAnalisisDecisionAndAdvance,
 } from "@/server/ai/pipeline";
@@ -45,6 +47,7 @@ import {
 import { getDb } from "@/server/db/client";
 import {
   countProjectUserMessages,
+  getActiveCardMessage,
   getLatestActiveMessage,
   getLatestAssistantTextMessageBefore,
   getLatestUserMessage,
@@ -308,11 +311,13 @@ export async function POST(
     }
   }
 
+  const isFiturStage = project.stage === "fitur";
+
   let run: ActiveAiRun;
   try {
     run = acquireProjectRun(db, {
       projectId,
-      role: "analis",
+      role: isFiturStage ? "fitur" : "analis",
       stage: project.stage,
       modelId: resolvedModelId,
       externalSignal: request.signal,
@@ -443,7 +448,7 @@ export async function POST(
 
           if (routerIntent === "proceed" || routerIntent === "revise") {
             writer.send("progress", {
-              step: 1,
+              step: 0,
               total: 1,
               label: "Berpindah ke tahap Fitur",
             });
@@ -455,24 +460,27 @@ export async function POST(
               replyInput: targetUserMessage.content_md,
             });
 
-            const transitionText = buildAnalisisTransitionText(
-              routerIntent,
-              "router"
-            );
-            partialText = transitionText;
-            const assistantMessage = insertMessageSequential(db, {
+            const featureResult = await generateFeatureListPipeline({
+              db,
               projectId,
-              role: "assistant",
-              kind: "text",
-              contentMd: transitionText,
-              interrupted: false,
               modelId: resolvedModelId,
+              instruction:
+                routerIntent === "revise"
+                  ? targetUserMessage.content_md.trim() || null
+                  : null,
+              originMessageId: targetUserMessage.id,
+              attachmentRows: userAttachments,
+              modelSupportsImage,
+              abortSignal: run.abortController.signal,
+              onProgress: (progress) => {
+                writer.send("progress", progress);
+              },
             });
 
             const combinedUsage = {
-              tokensIn: extraUsageIn,
-              tokensOut: extraUsageOut,
-              estimated: extraUsageEstimated,
+              tokensIn: extraUsageIn + featureResult.usage.tokensIn,
+              tokensOut: extraUsageOut + featureResult.usage.tokensOut,
+              estimated: extraUsageEstimated || featureResult.usage.estimated,
             };
             finishProjectRun(db, run, {
               status: "selesai",
@@ -480,15 +488,125 @@ export async function POST(
             });
             runFinished = true;
 
-            writer.send("delta", { text: transitionText });
+            writer.send("card", {
+              messageId: featureResult.messageId,
+              cardType: "fitur",
+              payload: featureResult.payload,
+            });
             writer.send("usage", {
               in: combinedUsage.tokensIn,
               out: combinedUsage.tokensOut,
               estimated: combinedUsage.estimated,
             });
-            writer.send("done", { messageId: assistantMessage.id });
+            writer.send("done", { messageId: featureResult.messageId });
             return;
           }
+        }
+
+        if (isFiturStage) {
+          const activeFinalCard = getActiveCardMessage(
+            db,
+            projectId,
+            "fitur_final"
+          );
+          const activeChecklistCard = getActiveCardMessage(
+            db,
+            projectId,
+            "fitur"
+          );
+          let checklistSubmitted = false;
+          if (activeChecklistCard?.state_json) {
+            try {
+              const parsedState = JSON.parse(
+                activeChecklistCard.state_json
+              ) as Record<string, unknown>;
+              checklistSubmitted = parsedState.submitted === true;
+            } catch {
+              checklistSubmitted = false;
+            }
+          }
+          const shouldReviseFinal =
+            activeFinalCard !== null ||
+            checklistSubmitted ||
+            hasPendingFeatureClarification(db, projectId);
+
+          if (shouldReviseFinal) {
+            const noteResult = await applyFeatureNotesPipeline({
+              db,
+              projectId,
+              modelId: resolvedModelId,
+              note: targetUserMessage.content_md.trim(),
+              checkedExtras: [],
+              originMessageId: targetUserMessage.id,
+              abortSignal: run.abortController.signal,
+              onProgress: (progress) => {
+                writer.send("progress", progress);
+              },
+            });
+
+            finishProjectRun(db, run, {
+              status: "selesai",
+              usage: noteResult.usage,
+            });
+            runFinished = true;
+
+            if (noteResult.kind === "clarification") {
+              writer.send("delta", { text: noteResult.clarificationText });
+              writer.send("usage", {
+                in: noteResult.usage.tokensIn,
+                out: noteResult.usage.tokensOut,
+                estimated: noteResult.usage.estimated,
+              });
+              writer.send("done", { messageId: noteResult.messageId });
+              return;
+            }
+
+            writer.send("card", {
+              messageId: noteResult.messageId,
+              cardType: "fitur_final",
+              payload: noteResult.payload,
+            });
+            writer.send("usage", {
+              in: noteResult.usage.tokensIn,
+              out: noteResult.usage.tokensOut,
+              estimated: noteResult.usage.estimated,
+            });
+            writer.send("done", { messageId: noteResult.messageId });
+            return;
+          }
+
+          const featureResult = await generateFeatureListPipeline({
+            db,
+            projectId,
+            modelId: resolvedModelId,
+            instruction: targetUserMessage.content_md.trim() || null,
+            originMessageId: targetUserMessage.id,
+            attachmentRows: userAttachments,
+            modelSupportsImage,
+            abortSignal: run.abortController.signal,
+            onProgress: (progress) => {
+              writer.send("progress", progress);
+            },
+          });
+
+          finishProjectRun(db, run, {
+            status: "selesai",
+            usage: featureResult.usage,
+          });
+          runFinished = true;
+
+          writer.send("card", {
+            messageId: featureResult.messageId,
+            cardType: "fitur",
+            payload: featureResult.payload,
+          });
+          writer.send("usage", {
+            in: featureResult.usage.tokensIn,
+            out: featureResult.usage.tokensOut,
+            estimated: featureResult.usage.estimated,
+          });
+          writer.send("done", { messageId: featureResult.messageId });
+          return;
         }
 
         if (isAnalisisStage) {

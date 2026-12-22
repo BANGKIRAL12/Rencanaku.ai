@@ -1,7 +1,9 @@
 import { logger } from "@/lib/logger";
 import {
+  applyFeatureNotesPipeline,
   assertActionAllowedForStage,
-  buildAnalisisTransitionText,
+  confirmFinalFeatures,
+  generateFeatureListPipeline,
   projectActionSchema,
   saveAnalisisDecisionAndAdvance,
 } from "@/server/ai/pipeline";
@@ -11,7 +13,7 @@ import {
   finishProjectRun,
   type ActiveAiRun,
 } from "@/server/ai/runs";
-import { AiGatewayError } from "@/server/ai/schemas";
+import { AiGatewayError, isAbortLikeError } from "@/server/ai/schemas";
 import { createSseResponse } from "@/server/ai/sse";
 import {
   apiError,
@@ -22,9 +24,25 @@ import {
 } from "@/server/auth/http";
 import { requireSession } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import { insertMessageSequential } from "@/server/db/messages";
+import {
+  listProjectFeatures,
+  saveFeatureSelections,
+} from "@/server/db/features";
+import {
+  getActiveCardMessage,
+  getMessageById,
+  updateMessageStateJson,
+} from "@/server/db/messages";
 import { getProjectById, isSafeProjectId } from "@/server/db/projects";
-import { getDefaultModelId } from "@/server/db/settings";
+import { getDefaultModelId, getGatewayConfig } from "@/server/db/settings";
+import {
+  FEATURE_EXTRA_MAX_LENGTH,
+  parseFeatureCardPayload,
+  parseFeatureFinalPayload,
+  parseFeatureFinalState,
+  type FeatureCardExtraItem,
+  type FeatureCardState,
+} from "@/types/features";
 
 export const dynamic = "force-dynamic";
 
@@ -117,11 +135,139 @@ export async function POST(
   const resolvedModelId =
     project.model_id?.trim() || getDefaultModelId(db)?.trim() || "system";
 
+  // Pra-validasi khusus aksi sebelum mengunci run.
+  if (actionPayload.action === "proceed") {
+    const gatewayConfig = getGatewayConfig(db);
+    if (!gatewayConfig.baseUrl || !gatewayConfig.baseUrl.trim()) {
+      return apiError(
+        "GATEWAY_NOT_CONFIGURED",
+        "Gateway AI belum diatur. Buka Pengaturan untuk mengisi Base URL dan API key.",
+        409
+      );
+    }
+    if (resolvedModelId === "system") {
+      return apiError("VALIDATION", "Pilih model AI terlebih dahulu.", 422, {
+        fieldErrors: { modelId: ["Pilih model AI terlebih dahulu."] },
+      });
+    }
+  }
+
+  if (actionPayload.action === "submit_features") {
+    const cardMessage = getMessageById(db, projectId, actionPayload.messageId);
+    if (
+      !cardMessage ||
+      cardMessage.kind !== "card" ||
+      cardMessage.card_type !== "fitur"
+    ) {
+      return apiError("NOT_FOUND", "Kartu daftar fitur tidak ditemukan.", 404);
+    }
+    if (cardMessage.superseded === 1) {
+      return apiError(
+        "CONFLICT",
+        "Kartu ini sudah digantikan dan tidak dapat dikirim.",
+        409
+      );
+    }
+    if (cardMessage.state_json) {
+      try {
+        const existingState = JSON.parse(cardMessage.state_json) as Record<
+          string,
+          unknown
+        >;
+        if (existingState?.submitted === true) {
+          return apiError(
+            "CONFLICT",
+            "Pilihan fitur dari kartu ini sudah dikirim sebelumnya.",
+            409
+          );
+        }
+      } catch {
+        // Abaikan state rusak.
+      }
+    }
+
+    const cardPayload = parseFeatureCardPayload(cardMessage.payload_json);
+    const cleanedExtras: FeatureCardExtraItem[] = actionPayload.extras
+      .map((item) => ({
+        text: item.text.trim().slice(0, FEATURE_EXTRA_MAX_LENGTH),
+        checked: item.checked,
+      }))
+      .filter((item) => item.text.length > 0);
+
+    const selectedCatalogCount = cardPayload
+      ? cardPayload.features.filter(
+          (feat) => actionPayload.selections[feat.code] === true
+        ).length
+      : Object.values(actionPayload.selections).filter(Boolean).length;
+    const selectedExtraCount = cleanedExtras.filter((ex) => ex.checked).length;
+
+    if (selectedCatalogCount + selectedExtraCount === 0) {
+      return apiError(
+        "VALIDATION",
+        "Pilih minimal satu fitur sebelum mengirim.",
+        422,
+        { fieldErrors: { selections: ["Pilih minimal satu fitur."] } }
+      );
+    }
+
+    const hasNoteOrExtras =
+      actionPayload.note.trim().length > 0 || selectedExtraCount > 0;
+    if (hasNoteOrExtras) {
+      const gatewayConfig = getGatewayConfig(db);
+      if (!gatewayConfig.baseUrl || !gatewayConfig.baseUrl.trim()) {
+        return apiError(
+          "GATEWAY_NOT_CONFIGURED",
+          "Gateway AI belum diatur. Buka Pengaturan untuk mengisi Base URL dan API key.",
+          409
+        );
+      }
+      if (resolvedModelId === "system") {
+        return apiError("VALIDATION", "Pilih model AI terlebih dahulu.", 422, {
+          fieldErrors: { modelId: ["Pilih model AI terlebih dahulu."] },
+        });
+      }
+    }
+  }
+
+  if (actionPayload.action === "confirm_features") {
+    const activeFinalCard = getActiveCardMessage(db, projectId, "fitur_final");
+    if (!activeFinalCard) {
+      return apiError(
+        "CONFLICT",
+        "Belum ada ringkasan fitur final aktif untuk dikonfirmasi.",
+        409
+      );
+    }
+    const finalState = parseFeatureFinalState(activeFinalCard.state_json);
+    if (finalState.confirmed) {
+      return apiError(
+        "CONFLICT",
+        "Fitur final sudah dikonfirmasi sebelumnya.",
+        409
+      );
+    }
+    const finalPayload = parseFeatureFinalPayload(activeFinalCard.payload_json);
+    const selectedCount = listProjectFeatures(db, projectId).filter(
+      (feat) => feat.selected === 1
+    ).length;
+    if (!finalPayload || selectedCount === 0) {
+      return apiError(
+        "VALIDATION",
+        "Pilih minimal satu fitur sebelum konfirmasi.",
+        422
+      );
+    }
+  }
+
   let run: ActiveAiRun;
   try {
     run = acquireProjectRun(db, {
       projectId,
-      role: "router",
+      role:
+        actionPayload.action === "proceed" ||
+        actionPayload.action === "submit_features"
+          ? "fitur"
+          : "router",
       stage: project.stage,
       modelId: resolvedModelId,
       externalSignal: request.signal,
@@ -141,12 +287,23 @@ export async function POST(
   const sseResponse = createSseResponse(
     async (writer) => {
       let runFinished = false;
+      const onStreamAbort = (): void => {
+        if (!run.abortController.signal.aborted) {
+          run.abortController.abort(writer.signal.reason);
+        }
+      };
+      if (writer.signal.aborted) {
+        onStreamAbort();
+      } else {
+        writer.signal.addEventListener("abort", onStreamAbort, { once: true });
+      }
+
       try {
         writer.send("meta", { runId: run.id });
 
         if (actionPayload.action === "proceed") {
           writer.send("progress", {
-            step: 1,
+            step: 0,
             total: 1,
             label: "Berpindah ke tahap Fitur",
           });
@@ -158,15 +315,140 @@ export async function POST(
             replyInput: null,
           });
 
-          const transitionText = buildAnalisisTransitionText(
-            "proceed",
-            "button"
-          );
-          const assistantMessage = insertMessageSequential(db, {
+          const featureResult = await generateFeatureListPipeline({
+            db,
             projectId,
-            role: "assistant",
-            kind: "text",
-            contentMd: transitionText,
+            modelId: resolvedModelId,
+            abortSignal: run.abortController.signal,
+            onProgress: (progress) => {
+              writer.send("progress", progress);
+            },
+          });
+
+          finishProjectRun(db, run, {
+            status: "selesai",
+            usage: featureResult.usage,
+          });
+          runFinished = true;
+
+          writer.send("card", {
+            messageId: featureResult.messageId,
+            cardType: "fitur",
+            payload: featureResult.payload,
+          });
+          writer.send("usage", {
+            in: featureResult.usage.tokensIn,
+            out: featureResult.usage.tokensOut,
+            estimated: featureResult.usage.estimated,
+          });
+          writer.send("done", { messageId: featureResult.messageId });
+          return;
+        }
+
+        if (actionPayload.action === "submit_features") {
+          const now = new Date();
+          const nowIso = now.toISOString();
+          const cardMessage = getMessageById(
+            db,
+            projectId,
+            actionPayload.messageId
+          );
+          const cardPayload = parseFeatureCardPayload(
+            cardMessage?.payload_json
+          );
+
+          const cleanedExtras: FeatureCardExtraItem[] = actionPayload.extras
+            .map((item) => ({
+              text: item.text.trim().slice(0, FEATURE_EXTRA_MAX_LENGTH),
+              checked: item.checked,
+            }))
+            .filter((item) => item.text.length > 0);
+
+          const normalizedSelections: Record<string, boolean> = {};
+          if (cardPayload) {
+            for (const feat of cardPayload.features) {
+              normalizedSelections[feat.code] =
+                actionPayload.selections[feat.code] === true;
+            }
+          } else {
+            Object.assign(normalizedSelections, actionPayload.selections);
+          }
+
+          const finalState: FeatureCardState = {
+            selections: normalizedSelections,
+            extras: cleanedExtras,
+            note: actionPayload.note,
+            submitted: true,
+            submittedAt: nowIso,
+          };
+
+          writer.send("progress", {
+            step: 1,
+            total: 1,
+            label: "Menyimpan pilihan fitur",
+          });
+
+          saveFeatureSelections(db, projectId, normalizedSelections);
+          updateMessageStateJson(
+            db,
+            projectId,
+            actionPayload.messageId,
+            JSON.stringify(finalState),
+            now
+          );
+
+          const noteResult = await applyFeatureNotesPipeline({
+            db,
+            projectId,
+            modelId: resolvedModelId,
+            note: actionPayload.note,
+            checkedExtras: cleanedExtras.filter((ex) => ex.checked),
+            abortSignal: run.abortController.signal,
+            onProgress: (progress) => {
+              writer.send("progress", progress);
+            },
+            now,
+          });
+
+          finishProjectRun(db, run, {
+            status: "selesai",
+            usage: noteResult.usage,
+          });
+          runFinished = true;
+
+          if (noteResult.kind === "clarification") {
+            writer.send("delta", { text: noteResult.clarificationText });
+            writer.send("usage", {
+              in: noteResult.usage.tokensIn,
+              out: noteResult.usage.tokensOut,
+              estimated: noteResult.usage.estimated,
+            });
+            writer.send("done", { messageId: noteResult.messageId });
+            return;
+          }
+
+          writer.send("card", {
+            messageId: noteResult.messageId,
+            cardType: "fitur_final",
+            payload: noteResult.payload,
+          });
+          writer.send("usage", {
+            in: noteResult.usage.tokensIn,
+            out: noteResult.usage.tokensOut,
+            estimated: noteResult.usage.estimated,
+          });
+          writer.send("done", { messageId: noteResult.messageId });
+          return;
+        }
+
+        if (actionPayload.action === "confirm_features") {
+          writer.send("progress", {
+            step: 1,
+            total: 1,
+            label: "Mengunci fitur dan berpindah ke tahap Stack",
+          });
+
+          const confirmResult = confirmFinalFeatures(db, projectId, {
             modelId: resolvedModelId === "system" ? null : resolvedModelId,
           });
 
@@ -176,8 +458,8 @@ export async function POST(
           });
           runFinished = true;
 
-          writer.send("delta", { text: transitionText });
-          writer.send("done", { messageId: assistantMessage.id });
+          writer.send("delta", { text: confirmResult.confirmationText });
+          writer.send("done", { messageId: confirmResult.messageId });
           return;
         }
 
@@ -187,6 +469,23 @@ export async function POST(
           409
         );
       } catch (error) {
+        const wasAborted =
+          run.abortController.signal.aborted ||
+          writer.signal.aborted ||
+          isAbortLikeError(error);
+
+        if (wasAborted) {
+          if (!runFinished) {
+            finishProjectRun(db, run, {
+              status: "dibatalkan",
+              errorCode: "ABORTED",
+            });
+            runFinished = true;
+          }
+          writer.send("done", {});
+          return;
+        }
+
         const mapped = mapActionError(error);
         if (!runFinished) {
           finishProjectRun(db, run, {
@@ -197,6 +496,7 @@ export async function POST(
         }
         writer.send("error", mapped);
       } finally {
+        writer.signal.removeEventListener("abort", onStreamAbort);
         if (!runFinished) {
           try {
             finishProjectRun(db, run, {

@@ -138,6 +138,8 @@ function dbMessageToUiMessage(msg: ChatMessageRecord): WorkspaceUIMessage {
       seq: msg.seq,
       kind: msg.kind,
       cardType: msg.card_type,
+      payloadJson: msg.payload_json,
+      stateJson: msg.state_json,
       interrupted: msg.interrupted === 1,
       superseded: msg.superseded === 1,
       errorCode: parsedError?.code ?? (isErrorCard ? "INTERNAL" : undefined),
@@ -153,7 +155,10 @@ function dbMessagesToVisibleUiMessages(
   records: ReadonlyArray<ChatMessageRecord>
 ): WorkspaceUIMessage[] {
   return records
-    .filter((msg) => msg.superseded === 0)
+    .filter(
+      (msg) =>
+        msg.superseded === 0 || (msg.kind === "card" && msg.card_type !== "error")
+    )
     .map((msg) => dbMessageToUiMessage(msg));
 }
 
@@ -234,6 +239,7 @@ export function WorkspaceView({
     React.useState<ChatTransportErrorPayload | null>(null);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [isActionPending, setIsActionPending] = React.useState(false);
+  const [progressLabel, setProgressLabel] = React.useState<string | null>(null);
   const [scrollRequest, setScrollRequest] =
     React.useState<StageScrollRequest | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = React.useState("");
@@ -243,6 +249,7 @@ export function WorkspaceView({
   const userStoppedRef = React.useRef(false);
   const titleRefreshTimerRef = React.useRef<number | null>(null);
   const initialTitleRef = React.useRef(initialProject.title);
+  const promptTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
 
   const initialUiMessages = React.useMemo(
     () => dbMessagesToVisibleUiMessages(initialMessages),
@@ -265,7 +272,15 @@ export function WorkspaceView({
             costEstimate: prev.costEstimate,
           }));
         },
+        onProgress: (progress) => {
+          setProgressLabel(
+            progress.total > 1
+              ? `${progress.label} (${progress.step}/${progress.total})`
+              : progress.label
+          );
+        },
         onErrorEvent: (errPayload) => {
+          setProgressLabel(null);
           setStreamError(errPayload);
           setLiveAnnouncement(STRINGS.chat.errorAnnouncement(errPayload.message));
         },
@@ -289,20 +304,24 @@ export function WorkspaceView({
       if (!mountedRef.current) {
         return;
       }
+      setProgressLabel(null);
+
       if (isAbort || userStoppedRef.current) {
         setLiveAnnouncement(STRINGS.chat.stoppedAnnouncement);
         return;
       }
       setLiveAnnouncement(STRINGS.chat.writingFinishedAnnouncement);
 
-      // Segarkan status proyek segera agar transisi tahap oleh Router langsung tampak di StageIndicator.
+      // Segarkan status proyek segera agar transisi tahap oleh Router dan kartu baru langsung tampak.
       void getProject(projectId)
         .then((detail) => {
           if (!mountedRef.current) {
             return;
           }
+          let stageChanged = false;
           setProject((prev) => {
             if (prev.stage !== detail.project.stage) {
+              stageChanged = true;
               setLiveAnnouncement(
                 STRINGS.project.stageAdvancedAnnouncement(
                   STRINGS.project.stages[detail.project.stage]
@@ -310,6 +329,21 @@ export function WorkspaceView({
               );
             }
             return detail.project;
+          });
+          setUiMessages((prev) => {
+            if (stageChanged || detail.project.stage === "fitur") {
+              return dbMessagesToVisibleUiMessages(detail.messages);
+            }
+            const nextVisible = dbMessagesToVisibleUiMessages(detail.messages);
+            const prevCards = prev
+              .filter((m) => m.metadata?.kind === "card" && m.metadata?.cardType !== "error")
+              .map((m) => `${m.id}:${m.metadata?.superseded ? 1 : 0}`)
+              .join(",");
+            const nextCards = nextVisible
+              .filter((m) => m.metadata?.kind === "card" && m.metadata?.cardType !== "error")
+              .map((m) => `${m.id}:${m.metadata?.superseded ? 1 : 0}`)
+              .join(",");
+            return prevCards !== nextCards ? nextVisible : prev;
           });
           if (detail.tokenStats) {
             setTokenStats(detail.tokenStats);
@@ -1136,9 +1170,25 @@ export function WorkspaceView({
       return;
     }
     setIsActionPending(true);
+    setProgressLabel(STRINGS.featureCard.loadingDefaultLabel);
     setStreamError(null);
     try {
-      await runProjectAction(projectId, { action: "proceed" });
+      await runProjectAction(
+        projectId,
+        { action: "proceed" },
+        {
+          onProgress: (progress) => {
+            if (!mountedRef.current) {
+              return;
+            }
+            setProgressLabel(
+              progress.total > 1
+                ? `${progress.label} (${progress.step}/${progress.total})`
+                : progress.label
+            );
+          },
+        }
+      );
       await syncFromServer();
       if (mountedRef.current) {
         setLiveAnnouncement(
@@ -1166,6 +1216,7 @@ export function WorkspaceView({
     } finally {
       if (mountedRef.current) {
         setIsActionPending(false);
+        setProgressLabel(null);
       }
     }
   }, [
@@ -1177,6 +1228,45 @@ export function WorkspaceView({
     syncFromServer,
     toast,
   ]);
+
+  const handleFeatureSubmitted = React.useCallback(
+    async (_messageId: string, selectedCount: number) => {
+      toast({
+        title: STRINGS.featureCard.submitSuccessToast(selectedCount),
+        variant: "success",
+      });
+      await syncFromServer();
+    },
+    [syncFromServer, toast]
+  );
+
+  const handleFeaturesConfirmed = React.useCallback(
+    async (_messageId: string, totalSelected: number) => {
+      toast({
+        title: STRINGS.featureFinalCard.confirmSuccessToast(totalSelected),
+        variant: "success",
+      });
+      await syncFromServer();
+      if (mountedRef.current) {
+        setLiveAnnouncement(
+          STRINGS.project.stageAdvancedAnnouncement(STRINGS.project.stages.stack)
+        );
+      }
+    },
+    [syncFromServer, toast]
+  );
+
+  const handleRequestFeatureEdit = React.useCallback(() => {
+    const el = promptTextareaRef.current;
+    if (el) {
+      el.focus();
+      el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    toast({
+      title: STRINGS.featureFinalCard.editAgainHint,
+      variant: "info",
+    });
+  }, [toast]);
 
   const handleSelectStage = React.useCallback((stage: ProjectStage) => {
     setScrollRequest((prev) => ({
@@ -1211,6 +1301,10 @@ export function WorkspaceView({
         role: msg.role === "user" ? "user" : "assistant",
         content: text,
         kind: msgKind,
+        cardType: msg.metadata?.cardType ?? null,
+        payloadJson: msg.metadata?.payloadJson ?? null,
+        stateJson: msg.metadata?.stateJson ?? null,
+        superseded: msg.metadata?.superseded === true,
         stageAnchor,
         isStreaming: isStreaming && isLast && msg.role === "assistant",
         interrupted: msg.metadata?.interrupted === true,
@@ -1225,7 +1319,11 @@ export function WorkspaceView({
       };
     });
 
-    if (isStreaming) {
+    const willShowFeatureSkeleton =
+      (isActionPending && project.stage === "analisis") ||
+      (isStreaming && (project.stage === "fitur" || progressLabel !== null));
+
+    if (isStreaming && !willShowFeatureSkeleton) {
       const last = items[items.length - 1];
       if (!last || last.role !== "assistant") {
         items.push({
@@ -1260,7 +1358,41 @@ export function WorkspaceView({
     }
 
     return items;
-  }, [isStreaming, streamError, uiMessages]);
+  }, [isActionPending, isStreaming, progressLabel, project.stage, streamError, uiMessages]);
+
+  const isRevisingFinalFeatures = React.useMemo(() => {
+    if (project.stage !== "fitur") {
+      return false;
+    }
+    return uiMessages.some((msg) => {
+      if (msg.metadata?.kind !== "card" || msg.metadata?.superseded === true) {
+        return false;
+      }
+      if (msg.metadata?.cardType === "fitur_final") {
+        return true;
+      }
+      if (msg.metadata?.cardType === "fitur" && msg.metadata?.stateJson) {
+        try {
+          const parsed = JSON.parse(msg.metadata.stateJson) as Record<
+            string,
+            unknown
+          >;
+          return parsed.submitted === true;
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    });
+  }, [project.stage, uiMessages]);
+
+  const showFeatureFinalSkeleton =
+    isStreaming && project.stage === "fitur" && isRevisingFinalFeatures;
+  const showFeatureSkeleton =
+    (isActionPending && project.stage === "analisis") ||
+    (isStreaming &&
+      !showFeatureFinalSkeleton &&
+      (project.stage === "fitur" || progressLabel !== null));
 
   return (
     <AppShell
@@ -1307,14 +1439,22 @@ export function WorkspaceView({
 
       <main className="flex min-h-0 flex-1 flex-col bg-background">
         <ChatThread
+          projectId={projectId}
           messages={threadMessages}
           isStreaming={isStreaming}
           liveAnnouncement={liveAnnouncement}
           showProceedButton={project.stage === "analisis" && !isStreaming}
           proceedLoading={isActionPending}
+          showFeatureSkeleton={showFeatureSkeleton}
+          showFeatureFinalSkeleton={showFeatureFinalSkeleton}
+          progressLabel={progressLabel}
           onProceedToFeatures={() => {
             void handleProceedToFeatures();
           }}
+          onFeatureSubmitted={handleFeatureSubmitted}
+          onFeaturesConfirmed={handleFeaturesConfirmed}
+          onRequestFeatureEdit={handleRequestFeatureEdit}
+          onUnauthorized={() => router.push("/login")}
           scrollRequest={scrollRequest}
           onRetry={handleRetry}
         />
@@ -1367,6 +1507,7 @@ export function WorkspaceView({
               error={submitError}
               placeholder={STRINGS.chat.placeholder}
               variant="workspace"
+              textareaRef={promptTextareaRef}
             />
           </div>
         </div>
