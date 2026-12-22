@@ -163,6 +163,20 @@ export async function createProject(input: {
   );
 }
 
+export async function createProjectFromPrompt(input: {
+  text: string;
+  attachmentIds: string[];
+  modelId: string | null;
+}): Promise<{ projectId: string; project: ProjectRecord }> {
+  return requestJson<{ projectId: string; project: ProjectRecord }>(
+    "/api/projects",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    }
+  );
+}
+
 export async function getProject(id: string): Promise<ProjectDetailResponse> {
   return requestJson<ProjectDetailResponse>(
     `/api/projects/${encodeURIComponent(id)}`,

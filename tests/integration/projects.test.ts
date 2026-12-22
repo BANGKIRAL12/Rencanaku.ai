@@ -30,6 +30,7 @@ import {
   promptBlocks,
   stackItems,
 } from "@/server/db/schema";
+import { updateSettings } from "@/server/db/settings";
 
 const PROJECT_ROOT = process.cwd();
 const MIGRATE_SCRIPT = path.join(PROJECT_ROOT, "scripts", "migrate.mjs");
@@ -710,5 +711,103 @@ describe("integrasi CRUD proyek dan cascade", () => {
     );
     expect(traversalDelete.status).toBe(404);
     expect(fs.existsSync(sentinel)).toBe(true);
+  });
+
+  it("membuat proyek dan pesan pertama dari payload prompt dengan syarat gateway terkonfigurasi", async () => {
+    // Tanpa gateway -> 409 GATEWAY_NOT_CONFIGURED
+    const noGatewayRes = await projectCreatePost(
+      makeRequest("http://127.0.0.1:3000/api/projects", {
+        method: "POST",
+        cookie: sessionCookie,
+        body: {
+          text: "Aplikasi pencatat keuangan keluarga harian",
+          attachmentIds: [],
+          modelId: "gpt-4o-mini",
+        },
+      })
+    );
+    expect(noGatewayRes.status).toBe(409);
+    const noGatewayJson = (await noGatewayRes.json()) as {
+      error: { code: string };
+    };
+    expect(noGatewayJson.error.code).toBe("GATEWAY_NOT_CONFIGURED");
+
+    // Atur gateway terlebih dahulu
+    updateSettings(getDb(), {
+      gateway: { name: "Gateway Tes", baseUrl: "http://127.0.0.1:4000/v1" },
+    });
+
+    // Validasi 422: teks kosong, > 20.000 karakter, dan > 10 lampiran
+    const emptyPromptRes = await projectCreatePost(
+      makeRequest("http://127.0.0.1:3000/api/projects", {
+        method: "POST",
+        cookie: sessionCookie,
+        body: { text: "   ", attachmentIds: [], modelId: "gpt-4o-mini" },
+      })
+    );
+    expect(emptyPromptRes.status).toBe(422);
+
+    const tooLongPromptRes = await projectCreatePost(
+      makeRequest("http://127.0.0.1:3000/api/projects", {
+        method: "POST",
+        cookie: sessionCookie,
+        body: {
+          text: "a".repeat(20001),
+          attachmentIds: [],
+          modelId: "gpt-4o-mini",
+        },
+      })
+    );
+    expect(tooLongPromptRes.status).toBe(422);
+
+    const tooManyAttachmentsRes = await projectCreatePost(
+      makeRequest("http://127.0.0.1:3000/api/projects", {
+        method: "POST",
+        cookie: sessionCookie,
+        body: {
+          text: "Prompt valid",
+          attachmentIds: Array.from({ length: 11 }, (_, idx) => `att-${idx}`),
+          modelId: "gpt-4o-mini",
+        },
+      })
+    );
+    expect(tooManyAttachmentsRes.status).toBe(422);
+
+    // Payload prompt valid -> 201 { projectId, project } + pesan pertama
+    const longPrompt =
+      "Bangun aplikasi pencatat keuangan keluarga lengkap dengan kategori anggaran bulanan dan laporan kas";
+    const createRes = await projectCreatePost(
+      makeRequest("http://127.0.0.1:3000/api/projects", {
+        method: "POST",
+        cookie: sessionCookie,
+        body: {
+          text: longPrompt,
+          attachmentIds: [],
+          modelId: "gpt-4o-mini",
+        },
+      })
+    );
+    expect(createRes.status).toBe(201);
+    const createdBody = (await createRes.json()) as {
+      projectId: string;
+      project: { id: string; title: string; stage: string; model_id: string | null };
+    };
+    expect(createdBody.projectId).toBe(createdBody.project.id);
+    expect(createdBody.project.stage).toBe("analisis");
+    expect(createdBody.project.model_id).toBe("gpt-4o-mini");
+    expect(createdBody.project.title).toBe(longPrompt.slice(0, 40).trim());
+    expect(createdBody.project.title.length).toBeLessThanOrEqual(40);
+
+    const storedMessages = getDb()
+      .select()
+      .from(messages)
+      .where(eq(messages.project_id, createdBody.projectId))
+      .all();
+    expect(storedMessages).toHaveLength(1);
+    expect(storedMessages[0]?.seq).toBe(1);
+    expect(storedMessages[0]?.role).toBe("user");
+    expect(storedMessages[0]?.kind).toBe("text");
+    expect(storedMessages[0]?.content_md).toBe(longPrompt);
+    expect(storedMessages[0]?.model_id).toBe("gpt-4o-mini");
   });
 });

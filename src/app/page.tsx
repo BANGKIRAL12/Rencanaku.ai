@@ -1,23 +1,26 @@
+import { HomePromptSection } from "@/components/prompt-box/home-prompt-section";
 import { AppShell } from "@/components/sidebar/app-shell";
-import { STRINGS } from "@/lib/strings";
+import { getDb } from "@/server/db/client";
+import { listModels } from "@/server/db/models";
+import { getDefaultModelId, getGatewayConfig } from "@/server/db/settings";
+
+export const dynamic = "force-dynamic";
 
 export default function HomePage() {
+  const db = getDb();
+  const gateway = getGatewayConfig(db);
+  const gatewayConfigured = Boolean(gateway.baseUrl);
+  const initialModels = gatewayConfigured ? listModels(db) : [];
+  const initialDefaultModelId = getDefaultModelId(db);
+
   return (
     <AppShell>
       <main className="flex flex-1 flex-col items-center justify-center px-4 py-12 sm:px-6 lg:px-8">
-        <div className="flex w-full max-w-prompt flex-col items-center gap-6">
-          <h1 className="text-center text-greeting-sm font-semibold tracking-tight text-text sm:text-greeting">
-            {STRINGS.home.greeting}
-          </h1>
-          <div className="flex min-h-28 w-full flex-col justify-between rounded-xl border border-border-strong bg-surface p-4 shadow-prompt">
-            <p className="text-base text-text-muted">
-              {STRINGS.home.placeholder}
-            </p>
-            <p className="text-xs text-text-muted">
-              {STRINGS.home.baseLayoutHint}
-            </p>
-          </div>
-        </div>
+        <HomePromptSection
+          gatewayConfigured={gatewayConfigured}
+          initialModels={initialModels}
+          initialDefaultModelId={initialDefaultModelId}
+        />
       </main>
     </AppShell>
   );

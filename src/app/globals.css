@@ -32,6 +32,13 @@
   --toast-max-width: 360px;
   --control-box-size: 18px;
   --radius-item: 6px;
+  --prompt-min-height-home: 112px;
+  --prompt-min-height-workspace: 88px;
+  --prompt-input-max-height: 40vh;
+  --model-label-max-width: 180px;
+  --model-popover-min-width: 320px;
+  --model-popover-max-height: 60vh;
+  --viewport-gutter: 32px;
 }
 
 [data-theme="dark"] {
@@ -125,6 +132,28 @@
   .max-w-toast {
     max-width: var(--toast-max-width);
   }
+  .min-h-prompt-home {
+    min-height: var(--prompt-min-height-home);
+  }
+  .min-h-prompt-workspace {
+    min-height: var(--prompt-min-height-workspace);
+  }
+  .max-h-prompt-input {
+    max-height: var(--prompt-input-max-height);
+  }
+  .max-w-model-label {
+    max-width: var(--model-label-max-width);
+  }
+  .model-popover {
+    width: min(
+      max(var(--radix-popover-trigger-width, 0px), var(--model-popover-min-width)),
+      calc(100vw - var(--viewport-gutter))
+    );
+    max-height: var(--model-popover-max-height);
+  }
+  .attach-popover {
+    max-width: calc(100vw - var(--viewport-gutter));
+  }
   .size-control-box {
     width: var(--control-box-size);
     height: var(--control-box-size);
@@ -144,6 +173,12 @@
   .focus-ring {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
+  }
+}
+
+@media (max-width: 639px) {
+  .model-popover {
+    width: calc(100vw - var(--viewport-gutter));
   }
 }
 

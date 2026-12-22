@@ -14,6 +14,15 @@ export type ProjectStage = (typeof PROJECT_STAGES)[number];
 
 export const PROJECT_TITLE_MIN_LENGTH = 1;
 export const PROJECT_TITLE_MAX_LENGTH = 120;
+export const PROJECT_TITLE_AUTO_MAX_LENGTH = 40;
+export const PROMPT_MAX_LENGTH = 20000;
+export const MAX_ATTACHMENTS_PER_MESSAGE = 10;
+
+export interface CreateProjectFromPromptInput {
+  text: string;
+  attachmentIds?: string[];
+  modelId?: string | null;
+}
 
 export interface ProjectSummary {
   id: string;
@@ -56,4 +65,15 @@ export function isProjectStage(value: string): value is ProjectStage {
 
 export function normalizeProjectStage(value: string): ProjectStage {
   return isProjectStage(value) ? value : "analisis";
+}
+
+export function deriveProjectTitleFromPrompt(text: string): string {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (!normalized) {
+    return "Proyek tanpa judul";
+  }
+  return Array.from(normalized)
+    .slice(0, PROJECT_TITLE_AUTO_MAX_LENGTH)
+    .join("")
+    .trim();
 }

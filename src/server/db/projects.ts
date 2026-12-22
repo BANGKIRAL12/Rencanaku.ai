@@ -5,9 +5,12 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { logger } from "@/lib/logger";
 import {
+  deriveProjectTitleFromPrompt,
+  MAX_ATTACHMENTS_PER_MESSAGE,
   normalizeProjectStage,
   PROJECT_TITLE_MAX_LENGTH,
   PROJECT_TITLE_MIN_LENGTH,
+  PROMPT_MAX_LENGTH,
   type ProjectDetailResponse,
   type ProjectRecord,
   type ProjectSummary,
@@ -38,6 +41,37 @@ export const projectTitleSchema = z
 
 export const createProjectSchema = z.object({
   title: projectTitleSchema,
+});
+
+export const createProjectFromPromptSchema = z.object({
+  text: z
+    .string({ error: "Teks prompt wajib diisi." })
+    .refine((value) => value.trim().length > 0, {
+      message: "Teks prompt tidak boleh kosong.",
+    })
+    .refine((value) => value.length <= PROMPT_MAX_LENGTH, {
+      message: `Teks prompt maksimal ${PROMPT_MAX_LENGTH.toLocaleString("id-ID")} karakter.`,
+    }),
+  attachmentIds: z
+    .array(
+      z
+        .string({ error: "ID lampiran tidak valid." })
+        .trim()
+        .min(1, "ID lampiran tidak boleh kosong.")
+        .max(128, "ID lampiran terlalu panjang.")
+    )
+    .max(
+      MAX_ATTACHMENTS_PER_MESSAGE,
+      `Maksimal ${MAX_ATTACHMENTS_PER_MESSAGE} lampiran per pesan.`
+    )
+    .default([]),
+  modelId: z
+    .string({ error: "ID model tidak valid." })
+    .trim()
+    .min(1, "ID model tidak boleh kosong.")
+    .max(200, "ID model maksimal 200 karakter.")
+    .nullable()
+    .optional(),
 });
 
 export const updateProjectSchema = z.object({
@@ -144,6 +178,59 @@ export function createProject(
     .get();
 
   return toProjectRecord(inserted);
+}
+
+export function createProjectFromPrompt(
+  db: AppDatabase,
+  input: {
+    text: string;
+    attachmentIds?: string[];
+    modelId?: string | null;
+    now?: Date;
+  }
+): { project: ProjectRecord; messageId: string } {
+  const nowIso = (input.now ?? new Date()).toISOString();
+  const projectId = crypto.randomUUID();
+  const messageId = crypto.randomUUID();
+  const normalizedText = input.text;
+  const title = deriveProjectTitleFromPrompt(normalizedText);
+  const resolvedModelId = input.modelId?.trim() || null;
+
+  const result = db.transaction(
+    (tx) => {
+      const insertedProject = tx
+        .insert(projects)
+        .values({
+          id: projectId,
+          title,
+          stage: "analisis",
+          agent: "opencode",
+          model_id: resolvedModelId,
+          created_at: nowIso,
+          updated_at: nowIso,
+        })
+        .returning()
+        .get();
+
+      tx.insert(messages)
+        .values({
+          id: messageId,
+          project_id: projectId,
+          role: "user",
+          kind: "text",
+          content_md: normalizedText,
+          model_id: resolvedModelId,
+          seq: 1,
+          created_at: nowIso,
+        })
+        .run();
+
+      return toProjectRecord(insertedProject);
+    },
+    { behavior: "immediate" }
+  );
+
+  return { project: result, messageId };
 }
 
 export function getProjectById(
