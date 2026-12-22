@@ -7,6 +7,7 @@ import {
   parseJsonBody,
   verifyOrigin,
 } from "@/server/auth/http";
+import { cancelProjectRun } from "@/server/ai/runs";
 import { requireSession } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import {
@@ -150,6 +151,7 @@ export async function DELETE(
   }
 
   try {
+    cancelProjectRun(id);
     const db = getDb();
     const removed = deleteProject(db, id);
     if (!removed) {

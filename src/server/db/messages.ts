@@ -1,0 +1,318 @@
+import crypto from "node:crypto";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import type {
+  ChatMessageAttachment,
+  ChatMessageRecord,
+  MessageCardType,
+  MessageKind,
+  MessageRole,
+  ProjectTokenStats,
+} from "@/types/project";
+import type { AppDatabase } from "./client";
+import { aiRuns, attachments, messages, projects } from "./schema";
+
+const MESSAGE_CARD_TYPES = new Set<string>([
+  "fitur",
+  "fitur_final",
+  "stack_wizard",
+  "stack_confirm",
+  "style_options",
+  "style_spec",
+  "cta_prd",
+  "cta_plan",
+  "cta_design",
+  "cta_prompts",
+  "error",
+]);
+
+function normalizeRole(value: string): MessageRole {
+  return value === "user" ? "user" : "assistant";
+}
+
+function normalizeKind(value: string): MessageKind {
+  return value === "card" ? "card" : "text";
+}
+
+function normalizeCardType(value: string | null): MessageCardType | null {
+  if (!value) {
+    return null;
+  }
+  return MESSAGE_CARD_TYPES.has(value) ? (value as MessageCardType) : null;
+}
+
+function toAttachmentMeta(
+  row: typeof attachments.$inferSelect
+): ChatMessageAttachment {
+  const kind =
+    row.kind === "image" || row.kind === "frame" ? row.kind : "document";
+  return {
+    id: row.id,
+    kind,
+    filename: row.filename,
+    mime: row.mime,
+    size_bytes: row.size_bytes,
+    truncated: row.truncated === 1,
+    frame_group: row.frame_group,
+    frame_label: row.frame_label,
+    token_estimate: row.token_estimate,
+    thumb_url:
+      kind === "image" || kind === "frame"
+        ? `/api/attachments/${encodeURIComponent(row.id)}?thumb=1`
+        : null,
+  };
+}
+
+export function toMessageRecord(
+  row: typeof messages.$inferSelect,
+  messageAttachments?: ChatMessageAttachment[]
+): ChatMessageRecord {
+  const record: ChatMessageRecord = {
+    id: row.id,
+    project_id: row.project_id,
+    role: normalizeRole(row.role),
+    kind: normalizeKind(row.kind),
+    card_type: normalizeCardType(row.card_type),
+    content_md: row.content_md,
+    payload_json: row.payload_json,
+    state_json: row.state_json,
+    superseded: row.superseded,
+    interrupted: row.interrupted,
+    context_prompt_id: row.context_prompt_id,
+    model_id: row.model_id,
+    seq: row.seq,
+    created_at: row.created_at,
+  };
+  if (messageAttachments && messageAttachments.length > 0) {
+    record.attachments = messageAttachments;
+  }
+  return record;
+}
+
+export function listProjectMessages(
+  db: AppDatabase,
+  projectId: string
+): ChatMessageRecord[] {
+  const rows = db
+    .select()
+    .from(messages)
+    .where(eq(messages.project_id, projectId))
+    .orderBy(asc(messages.seq))
+    .all();
+
+  if (rows.length === 0) {
+    return [];
+  }
+
+  const attachmentRows = db
+    .select()
+    .from(attachments)
+    .where(eq(attachments.project_id, projectId))
+    .orderBy(asc(attachments.created_at))
+    .all();
+
+  const attachmentsByMessage = new Map<string, ChatMessageAttachment[]>();
+  for (const att of attachmentRows) {
+    if (!att.message_id) {
+      continue;
+    }
+    const list = attachmentsByMessage.get(att.message_id) ?? [];
+    list.push(toAttachmentMeta(att));
+    attachmentsByMessage.set(att.message_id, list);
+  }
+
+  return rows.map((row) =>
+    toMessageRecord(row, attachmentsByMessage.get(row.id))
+  );
+}
+
+export function getLatestActiveMessage(
+  db: AppDatabase,
+  projectId: string
+): ChatMessageRecord | null {
+  const row = db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.project_id, projectId), eq(messages.superseded, 0)))
+    .orderBy(desc(messages.seq))
+    .limit(1)
+    .get();
+  return row ? toMessageRecord(row) : null;
+}
+
+export function getLatestUserMessage(
+  db: AppDatabase,
+  projectId: string
+): ChatMessageRecord | null {
+  const row = db
+    .select()
+    .from(messages)
+    .where(
+      and(
+        eq(messages.project_id, projectId),
+        eq(messages.role, "user"),
+        eq(messages.superseded, 0)
+      )
+    )
+    .orderBy(desc(messages.seq))
+    .limit(1)
+    .get();
+  return row ? toMessageRecord(row) : null;
+}
+
+export function getMessageAttachments(
+  db: AppDatabase,
+  messageId: string
+): Array<typeof attachments.$inferSelect> {
+  return db
+    .select()
+    .from(attachments)
+    .where(eq(attachments.message_id, messageId))
+    .orderBy(asc(attachments.created_at))
+    .all();
+}
+
+export function countProjectUserMessages(
+  db: AppDatabase,
+  projectId: string
+): number {
+  const row = db
+    .select({ count: sql<number>`count(*)` })
+    .from(messages)
+    .where(and(eq(messages.project_id, projectId), eq(messages.role, "user")))
+    .get();
+  return Number(row?.count ?? 0);
+}
+
+export interface InsertMessageInput {
+  projectId: string;
+  role: MessageRole;
+  kind: MessageKind;
+  cardType?: MessageCardType | null;
+  contentMd: string;
+  payloadJson?: string | null;
+  interrupted?: boolean;
+  contextPromptId?: string | null;
+  modelId?: string | null;
+  attachmentUpdates?: Array<{ id: string; path: string }>;
+  touchProjectModelId?: boolean;
+  now?: Date;
+}
+
+export function insertMessageSequential(
+  db: AppDatabase,
+  input: InsertMessageInput
+): ChatMessageRecord {
+  const id = crypto.randomUUID();
+  const nowIso = (input.now ?? new Date()).toISOString();
+
+  const inserted = db.transaction(
+    (tx) => {
+      const seqRow = tx
+        .select({
+          maxSeq: sql<number>`coalesce(max(${messages.seq}), 0)`,
+        })
+        .from(messages)
+        .where(eq(messages.project_id, input.projectId))
+        .get();
+      const nextSeq = Number(seqRow?.maxSeq ?? 0) + 1;
+
+      const row = tx
+        .insert(messages)
+        .values({
+          id,
+          project_id: input.projectId,
+          role: input.role,
+          kind: input.kind,
+          card_type: input.cardType ?? null,
+          content_md: input.contentMd,
+          payload_json: input.payloadJson ?? null,
+          state_json: null,
+          superseded: 0,
+          interrupted: input.interrupted ? 1 : 0,
+          context_prompt_id: input.contextPromptId ?? null,
+          model_id: input.modelId ?? null,
+          seq: nextSeq,
+          created_at: nowIso,
+        })
+        .returning()
+        .get();
+
+      if (input.attachmentUpdates && input.attachmentUpdates.length > 0) {
+        for (const item of input.attachmentUpdates) {
+          tx.update(attachments)
+            .set({
+              project_id: input.projectId,
+              message_id: id,
+              path: item.path,
+            })
+            .where(eq(attachments.id, item.id))
+            .run();
+        }
+      }
+
+      const projectUpdate: { updated_at: string; model_id?: string | null } = {
+        updated_at: nowIso,
+      };
+      if (input.touchProjectModelId && input.modelId !== undefined) {
+        projectUpdate.model_id = input.modelId;
+      }
+
+      tx.update(projects)
+        .set(projectUpdate)
+        .where(eq(projects.id, input.projectId))
+        .run();
+
+      return row;
+    },
+    { behavior: "immediate" }
+  );
+
+  return toMessageRecord(inserted);
+}
+
+export function markMessagesSuperseded(
+  db: AppDatabase,
+  projectId: string,
+  messageIds: ReadonlyArray<string>
+): void {
+  if (messageIds.length === 0) {
+    return;
+  }
+  db.update(messages)
+    .set({ superseded: 1 })
+    .where(
+      and(
+        eq(messages.project_id, projectId),
+        inArray(messages.id, [...messageIds])
+      )
+    )
+    .run();
+}
+
+export function getProjectTokenStats(
+  db: AppDatabase,
+  projectId: string
+): ProjectTokenStats {
+  const row = db
+    .select({
+      tokensIn: sql<number>`coalesce(sum(${aiRuns.tokens_in}), 0)`,
+      tokensOut: sql<number>`coalesce(sum(${aiRuns.tokens_out}), 0)`,
+      estimatedCount: sql<number>`coalesce(sum(${aiRuns.usage_estimated}), 0)`,
+      costSum: sql<number | null>`sum(${aiRuns.cost_estimate})`,
+    })
+    .from(aiRuns)
+    .where(eq(aiRuns.project_id, projectId))
+    .get();
+
+  const tokensIn = Number(row?.tokensIn ?? 0);
+  const tokensOut = Number(row?.tokensOut ?? 0);
+  const costVal = row?.costSum;
+  return {
+    totalTokens: tokensIn + tokensOut,
+    tokensIn,
+    tokensOut,
+    estimated: Number(row?.estimatedCount ?? 0) > 0,
+    costEstimate:
+      typeof costVal === "number" && Number.isFinite(costVal) ? costVal : null,
+  };
+}

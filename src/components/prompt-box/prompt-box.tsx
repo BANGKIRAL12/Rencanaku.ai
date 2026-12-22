@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUp, CircleAlert, Loader } from "lucide-react";
+import { ArrowUp, CircleAlert, Loader, Square } from "lucide-react";
 import { STRINGS } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import {
@@ -39,6 +39,8 @@ export interface PromptBoxProps {
   transcriptionModel?: string;
   onUnauthorized?: () => void;
   submitting?: boolean;
+  streaming?: boolean;
+  onStop?: () => void;
   error?: string | null;
   placeholder?: string;
   variant?: PromptBoxVariant;
@@ -99,6 +101,8 @@ export function PromptBox({
   transcriptionModel,
   onUnauthorized,
   submitting = false,
+  streaming = false,
+  onStop,
   error = null,
   placeholder = STRINGS.home.placeholder,
   variant = "home",
@@ -166,7 +170,8 @@ export function PromptBox({
     !hasUploadingAttachment &&
     !isImageBlockedByModel &&
     !exceedsMaxLength &&
-    !submitting;
+    !submitting &&
+    !streaming;
 
   const displayedError =
     error ??
@@ -415,36 +420,55 @@ export function PromptBox({
               disabled={submitting}
               onUnauthorized={onUnauthorized}
             />
-            <button
-              type="submit"
-              disabled={!canSubmit}
-              aria-busy={submitting || undefined}
-              aria-label={
-                submitting
-                  ? STRINGS.promptBox.sendingAria
-                  : STRINGS.promptBox.sendAria
-              }
-              className={cn(
-                "inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors duration-150 ease-out",
-                "hover:opacity-90 active:opacity-80",
-                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-                "disabled:cursor-not-allowed disabled:opacity-40"
-              )}
-            >
-              {submitting ? (
-                <Loader
-                  className="size-4 shrink-0 motion-safe:animate-spinner"
+            {streaming ? (
+              <button
+                type="button"
+                onClick={onStop}
+                aria-label={STRINGS.actions.stop}
+                className={cn(
+                  "inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors duration-150 ease-out",
+                  "hover:opacity-90 active:opacity-80",
+                  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                )}
+              >
+                <Square
+                  className="size-4 shrink-0 fill-current"
                   strokeWidth={1.5}
                   aria-hidden="true"
                 />
-              ) : (
-                <ArrowUp
-                  className="size-5 shrink-0"
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-              )}
-            </button>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!canSubmit}
+                aria-busy={submitting || undefined}
+                aria-label={
+                  submitting
+                    ? STRINGS.promptBox.sendingAria
+                    : STRINGS.promptBox.sendAria
+                }
+                className={cn(
+                  "inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors duration-150 ease-out",
+                  "hover:opacity-90 active:opacity-80",
+                  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                  "disabled:cursor-not-allowed disabled:opacity-40"
+                )}
+              >
+                {submitting ? (
+                  <Loader
+                    className="size-4 shrink-0 motion-safe:animate-spinner"
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <ArrowUp
+                    className="size-5 shrink-0"
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            )}
           </div>
         </div>
       </div>

@@ -13,6 +13,7 @@ export interface AppHeaderProps {
   onOpenSidebar: () => void;
   menuButtonRef?: React.RefObject<HTMLButtonElement | null>;
   projectTitle?: string;
+  titleSlot?: React.ReactNode;
   actions?: React.ReactNode;
   className?: string;
 }
@@ -23,6 +24,7 @@ export function AppHeader({
   onOpenSidebar,
   menuButtonRef,
   projectTitle,
+  titleSlot,
   actions,
   className,
 }: AppHeaderProps) {
@@ -33,9 +35,11 @@ export function AppHeader({
         className
       )}
     >
-      <div className="flex min-w-0 items-center gap-4">
+      <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
         <Logo className="shrink-0" />
-        {projectTitle ? (
+        {titleSlot ? (
+          <div className="flex min-w-0 flex-1 items-center">{titleSlot}</div>
+        ) : projectTitle ? (
           <span className="truncate text-sm font-medium text-text">
             {projectTitle}
           </span>

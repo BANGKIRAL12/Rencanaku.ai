@@ -40,6 +40,66 @@ export interface ProjectRecord extends ProjectSummary {
   created_at: string;
 }
 
+export type MessageRole = "user" | "assistant";
+export type MessageKind = "text" | "card";
+export type MessageCardType =
+  | "fitur"
+  | "fitur_final"
+  | "stack_wizard"
+  | "stack_confirm"
+  | "style_options"
+  | "style_spec"
+  | "cta_prd"
+  | "cta_plan"
+  | "cta_design"
+  | "cta_prompts"
+  | "error";
+
+export interface ErrorCardPayload {
+  code: string;
+  message: string;
+  interruptedText?: string;
+}
+
+export interface ChatMessageAttachment {
+  id: string;
+  kind: "image" | "document" | "frame";
+  filename: string;
+  mime: string;
+  size_bytes: number;
+  truncated: boolean;
+  frame_group: string | null;
+  frame_label: string | null;
+  token_estimate: number;
+  thumb_url: string | null;
+}
+
+export interface ChatMessageRecord {
+  id: string;
+  project_id: string;
+  role: MessageRole;
+  kind: MessageKind;
+  card_type: MessageCardType | null;
+  content_md: string;
+  payload_json: string | null;
+  state_json: string | null;
+  superseded: number;
+  interrupted: number;
+  context_prompt_id: string | null;
+  model_id: string | null;
+  seq: number;
+  created_at: string;
+  attachments?: ChatMessageAttachment[];
+}
+
+export interface ProjectTokenStats {
+  totalTokens: number;
+  tokensIn: number;
+  tokensOut: number;
+  estimated: boolean;
+  costEstimate: number | null;
+}
+
 export interface ProjectDocumentMeta {
   id: string;
   type: string;
@@ -53,11 +113,12 @@ export interface ProjectDocumentMeta {
 
 export interface ProjectDetailResponse {
   project: ProjectRecord;
-  messages: unknown[];
+  messages: ChatMessageRecord[];
   features: unknown[];
   stack: unknown[];
   documents: ProjectDocumentMeta[];
   totalTokens: number;
+  tokenStats?: ProjectTokenStats;
 }
 
 export function isProjectStage(value: string): value is ProjectStage {

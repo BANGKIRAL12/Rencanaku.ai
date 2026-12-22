@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { logger } from "@/lib/logger";
 import {
@@ -21,8 +21,8 @@ import {
   validateDraftAttachmentsForMessage,
 } from "./attachments";
 import { getModelById } from "./models";
+import { getProjectTokenStats, listProjectMessages } from "./messages";
 import {
-  aiRuns,
   attachments,
   documents,
   features,
@@ -313,12 +313,7 @@ export function getProjectDetail(
     return null;
   }
 
-  const projectMessages = db
-    .select()
-    .from(messages)
-    .where(eq(messages.project_id, projectId))
-    .orderBy(asc(messages.seq))
-    .all();
+  const projectMessages = listProjectMessages(db, projectId);
 
   const projectFeatures = db
     .select()
@@ -349,13 +344,7 @@ export function getProjectDetail(
     .where(eq(documents.project_id, projectId))
     .all();
 
-  const tokenRow = db
-    .select({
-      total: sql<number>`coalesce(sum(${aiRuns.tokens_in} + ${aiRuns.tokens_out}), 0)`,
-    })
-    .from(aiRuns)
-    .where(eq(aiRuns.project_id, projectId))
-    .get();
+  const tokenStats = getProjectTokenStats(db, projectId);
 
   return {
     project,
@@ -363,7 +352,8 @@ export function getProjectDetail(
     features: projectFeatures,
     stack: projectStack,
     documents: projectDocuments,
-    totalTokens: Number(tokenRow?.total ?? 0),
+    totalTokens: tokenStats.totalTokens,
+    tokenStats,
   };
 }
 

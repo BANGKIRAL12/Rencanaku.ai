@@ -207,6 +207,15 @@ export async function deleteProject(id: string): Promise<void> {
   });
 }
 
+export async function cancelProjectRun(id: string): Promise<void> {
+  await requestJson<void>(
+    `/api/projects/${encodeURIComponent(id)}/runs/cancel`,
+    {
+      method: "POST",
+    }
+  );
+}
+
 export async function getSettings(): Promise<SettingsResponse> {
   return requestJson<SettingsResponse>("/api/settings", {
     method: "GET",
