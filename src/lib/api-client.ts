@@ -17,6 +17,7 @@ import type {
   TestModelResponse,
   UpdateSettingsInput,
 } from "@/types/settings";
+import type { TranscribeResponse } from "@/types/voice";
 
 export interface ApiErrorPayload {
   code: string;
@@ -305,4 +306,26 @@ export async function deleteAttachment(id: string): Promise<void> {
   });
 }
 
+export async function transcribeAudio(input: {
+  audio: Blob;
+  filename: string;
+  signal?: AbortSignal;
+}): Promise<TranscribeResponse> {
+  const formData = new FormData();
+  formData.append("audio", input.audio, input.filename);
 
+  const response = await fetch("/api/transcribe", {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    body: formData,
+    signal: input.signal,
+  });
+
+  if (!response.ok) {
+    const errorPayload = await parseErrorResponse(response);
+    throw new ApiClientError(response.status, errorPayload);
+  }
+
+  return (await response.json()) as TranscribeResponse;
+}

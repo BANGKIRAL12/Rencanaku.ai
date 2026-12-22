@@ -35,6 +35,9 @@ export interface PromptBoxProps {
   onRemoveAttachment?: (localId: string) => void;
   onRemoveFrameGroup?: (frameGroup: string) => void;
   gatewayConfigured?: boolean;
+  speechLang?: string;
+  transcriptionModel?: string;
+  onUnauthorized?: () => void;
   submitting?: boolean;
   error?: string | null;
   placeholder?: string;
@@ -92,6 +95,9 @@ export function PromptBox({
   onRemoveAttachment,
   onRemoveFrameGroup,
   gatewayConfigured = true,
+  speechLang,
+  transcriptionModel,
+  onUnauthorized,
   submitting = false,
   error = null,
   placeholder = STRINGS.home.placeholder,
@@ -399,7 +405,16 @@ export function PromptBox({
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
-            <MicButton />
+            <MicButton
+              value={value}
+              onValueChange={onChange}
+              textareaRef={textareaRef}
+              speechLang={speechLang}
+              transcriptionModel={transcriptionModel}
+              maxLength={PROMPT_MAX_LENGTH}
+              disabled={submitting}
+              onUnauthorized={onUnauthorized}
+            />
             <button
               type="submit"
               disabled={!canSubmit}

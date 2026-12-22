@@ -16,7 +16,7 @@ export default function HomePage() {
   const gatewayConfigured = Boolean(gateway.baseUrl);
   const initialModels = gatewayConfigured ? listModels(db) : [];
   const initialDefaultModelId = getDefaultModelId(db);
-  const initialFrameCount = getGeneralSettings(db).frameCount;
+  const generalSettings = getGeneralSettings(db);
 
   return (
     <AppShell>
@@ -25,7 +25,9 @@ export default function HomePage() {
           gatewayConfigured={gatewayConfigured}
           initialModels={initialModels}
           initialDefaultModelId={initialDefaultModelId}
-          initialFrameCount={initialFrameCount}
+          initialFrameCount={generalSettings.frameCount}
+          initialSpeechLang={generalSettings.speechLang}
+          initialTranscriptionModel={generalSettings.transcriptionModel}
         />
       </main>
     </AppShell>

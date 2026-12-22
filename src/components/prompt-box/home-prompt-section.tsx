@@ -47,6 +47,8 @@ export interface HomePromptSectionProps {
   initialModels: ModelRecord[];
   initialDefaultModelId: string | null;
   initialFrameCount?: number;
+  initialSpeechLang?: string;
+  initialTranscriptionModel?: string;
 }
 
 const HOME_DRAFT_SCOPE = "home";
@@ -73,6 +75,8 @@ export function HomePromptSection({
   initialModels,
   initialDefaultModelId,
   initialFrameCount = ATTACHMENT_LIMITS.defaultFramesPerVideo,
+  initialSpeechLang = "id-ID",
+  initialTranscriptionModel = "",
 }: HomePromptSectionProps) {
   const router = useRouter();
   const { toast } = useToast();
@@ -102,6 +106,10 @@ export function HomePromptSection({
   const [videoFile, setVideoFile] = React.useState<File | null>(null);
   const [videoDefaultFrameCount, setVideoDefaultFrameCount] = React.useState(
     () => clampFrameCount(initialFrameCount)
+  );
+  const [speechLang, setSpeechLang] = React.useState(initialSpeechLang);
+  const [transcriptionModel, setTranscriptionModel] = React.useState(
+    initialTranscriptionModel
   );
   const [videoPhase, setVideoPhase] =
     React.useState<FrameExtractDialogPhase>("configure");
@@ -164,6 +172,29 @@ export function HomePromptSection({
     }, PROMPT_DRAFT_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [promptText, draftLoaded]);
+
+  // Segarkan pengaturan suara saat jendela kembali aktif agar perubahan Pengaturan berlaku tanpa reload (FR-08).
+  React.useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const handleFocus = () => {
+      void getSettings()
+        .then((settings) => {
+          if (!mountedRef.current) {
+            return;
+          }
+          setSpeechLang(settings.general.speechLang);
+          setTranscriptionModel(settings.general.transcriptionModel);
+          setVideoDefaultFrameCount(clampFrameCount(settings.general.frameCount));
+        })
+        .catch(() => {
+          // Pertahankan nilai terakhir bila penyegaran gagal.
+        });
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, []);
 
   const retryLoadModels = React.useCallback(async () => {
     if (!gatewayConfigured) {
@@ -808,6 +839,11 @@ export function HomePromptSection({
         onRemoveAttachment={handleRemoveAttachment}
         onRemoveFrameGroup={handleRemoveFrameGroup}
         gatewayConfigured={gatewayConfigured}
+        speechLang={speechLang}
+        transcriptionModel={transcriptionModel}
+        onUnauthorized={() => {
+          router.push("/login");
+        }}
         submitting={submitting}
         error={submitError}
         variant="home"

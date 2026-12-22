@@ -68,8 +68,8 @@ export const STRINGS = {
     inputLabel: "Deskripsi aplikasi",
     sendAria: "Kirim prompt",
     sendingAria: "Mengirim prompt...",
-    micAria: "Input suara (sementara nonaktif)",
-    micDisabledTooltip: "Input suara akan aktif pada langkah berikutnya.",
+    micAria: "Mulai dikte suara",
+    micDisabledTooltip: "Input suara tidak tersedia.",
     gatewayRequiredHint: "Atur gateway di Pengaturan untuk mulai mengirim.",
     maxLengthError: (max: number) =>
       `Maksimal ${max.toLocaleString("id-ID")} karakter.`,
@@ -77,6 +77,42 @@ export const STRINGS = {
       `${current.toLocaleString("id-ID")} / ${max.toLocaleString("id-ID")}`,
     hintDesktop: "Enter kirim · Shift+Enter baris baru",
     hintTouch: "Enter baris baru",
+  },
+  voice: {
+    startAria: "Mulai dikte suara",
+    startGatewayAria: "Rekam suara untuk transkripsi gateway",
+    stopAria: "Hentikan rekaman suara",
+    stopAriaWithTime: (duration: string) =>
+      `Hentikan rekaman suara (${duration})`,
+    transcribingLabel: "Mentranskripsi...",
+    recordingAnnouncement: "Merekam suara. Klik lagi untuk berhenti.",
+    recordingStoppedAnnouncement: "Rekaman suara dihentikan.",
+    insecureContextTooltip: "Butuh HTTPS atau localhost",
+    unsupportedBrowserTooltip: "Browser tidak mendukung",
+    gatewayModeTooltip: "Rekam suara dan transkripsi lewat gateway",
+    webSpeechTooltip: "Dikte suara",
+    permissionDeniedTitle: "Izin mikrofon ditolak",
+    permissionDeniedDescription:
+      "Aktifkan izin mikrofon pada pengaturan browser (ikon gembok di bilah alamat), lalu coba lagi.",
+    audioCaptureTitle: "Mikrofon tidak tersedia",
+    audioCaptureDescription:
+      "Pastikan mikrofon terhubung dan tidak sedang digunakan aplikasi lain.",
+    networkErrorTitle: "Koneksi pengenalan suara gagal",
+    networkErrorDescription:
+      "Periksa koneksi jaringan lalu coba mulai ulang dikte suara.",
+    noSpeechTitle: "Tidak ada suara terdeteksi",
+    noSpeechDescription: "Coba bicara lebih dekat ke mikrofon lalu ulangi.",
+    genericSpeechError: "Gagal mengenali suara. Coba lagi.",
+    gatewayUnsupported: "Gateway tidak mendukung transkripsi",
+    mediaUnavailableTitle: "Rekaman suara tidak tersedia",
+    mediaUnavailableDescription:
+      "Browser ini memerlukan HTTPS atau localhost untuk mengakses mikrofon.",
+    emptyRecordingError: "Tidak ada audio yang terekam.",
+    tooLargeError: "Ukuran rekaman melebihi batas 25 MB.",
+    maxDurationReached: "Batas rekaman 120 detik tercapai, mulai mentranskripsi...",
+    transcribeFailed: "Gagal mentranskripsi rekaman suara.",
+    transcribeEmpty: "Hasil transkripsi kosong.",
+    transcribeSuccess: "Transkripsi suara ditambahkan.",
   },
   attachMenu: {
     triggerAria: "Tambah lampiran",
