@@ -8,8 +8,9 @@ import type {
   MessageRole,
   ProjectTokenStats,
 } from "@/types/project";
+import { calculateTokenCost } from "@/lib/format";
 import type { AppDatabase } from "./client";
-import { aiRuns, attachments, messages, projects } from "./schema";
+import { aiRuns, attachments, messages, modelsCache, projects } from "./schema";
 
 const MESSAGE_CARD_TYPES = new Set<string>([
   "fitur",
@@ -293,26 +294,55 @@ export function getProjectTokenStats(
   db: AppDatabase,
   projectId: string
 ): ProjectTokenStats {
-  const row = db
+  const rows = db
     .select({
+      modelId: aiRuns.model_id,
       tokensIn: sql<number>`coalesce(sum(${aiRuns.tokens_in}), 0)`,
       tokensOut: sql<number>`coalesce(sum(${aiRuns.tokens_out}), 0)`,
       estimatedCount: sql<number>`coalesce(sum(${aiRuns.usage_estimated}), 0)`,
       costSum: sql<number | null>`sum(${aiRuns.cost_estimate})`,
+      priceIn: modelsCache.price_in,
+      priceOut: modelsCache.price_out,
     })
     .from(aiRuns)
+    .leftJoin(modelsCache, eq(aiRuns.model_id, modelsCache.id))
     .where(eq(aiRuns.project_id, projectId))
-    .get();
+    .groupBy(aiRuns.model_id)
+    .all();
 
-  const tokensIn = Number(row?.tokensIn ?? 0);
-  const tokensOut = Number(row?.tokensOut ?? 0);
-  const costVal = row?.costSum;
+  let tokensIn = 0;
+  let tokensOut = 0;
+  let estimatedCount = 0;
+  let totalCost = 0;
+  let hasAnyCost = false;
+
+  for (const row of rows) {
+    const runIn = Number(row.tokensIn ?? 0);
+    const runOut = Number(row.tokensOut ?? 0);
+    tokensIn += runIn;
+    tokensOut += runOut;
+    estimatedCount += Number(row.estimatedCount ?? 0);
+
+    const liveCost = calculateTokenCost(
+      runIn,
+      runOut,
+      row.priceIn ?? null,
+      row.priceOut ?? null
+    );
+    if (liveCost !== null) {
+      totalCost += liveCost;
+      hasAnyCost = true;
+    } else if (typeof row.costSum === "number" && Number.isFinite(row.costSum)) {
+      totalCost += row.costSum;
+      hasAnyCost = true;
+    }
+  }
+
   return {
     totalTokens: tokensIn + tokensOut,
     tokensIn,
     tokensOut,
-    estimated: Number(row?.estimatedCount ?? 0) > 0,
-    costEstimate:
-      typeof costVal === "number" && Number.isFinite(costVal) ? costVal : null,
+    estimated: estimatedCount > 0,
+    costEstimate: hasAnyCost ? totalCost : null,
   };
 }

@@ -10,6 +10,10 @@ import {
 } from "@/types/attachments";
 import type { ModelRecord } from "@/types/models";
 import { PROMPT_MAX_LENGTH } from "@/types/project";
+import {
+  estimateTokensClientSafe,
+  PROMPT_TOKEN_DISPLAY_THRESHOLD,
+} from "@/lib/token-estimate";
 import { countLogicalAttachmentSlots } from "@/lib/video-frames";
 import { AttachMenu } from "./attach-menu";
 import { AttachmentChip } from "./attachment-chip";
@@ -182,6 +186,14 @@ export function PromptBox({
         : null);
 
   const showCharCount = charCount >= CHAR_COUNTER_THRESHOLD;
+  const estimatedPromptTokens = React.useMemo(() => {
+    if (charCount < PROMPT_TOKEN_DISPLAY_THRESHOLD) {
+      return 0;
+    }
+    return estimateTokensClientSafe(value);
+  }, [charCount, value]);
+  const showTokenEstimate =
+    estimatedPromptTokens > PROMPT_TOKEN_DISPLAY_THRESHOLD;
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter") {
@@ -473,7 +485,10 @@ export function PromptBox({
         </div>
       </div>
 
-      {displayedError || showCharCount || !gatewayConfigured ? (
+      {displayedError ||
+      showCharCount ||
+      showTokenEstimate ||
+      !gatewayConfigured ? (
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           {displayedError ? (
             <p
@@ -496,15 +511,28 @@ export function PromptBox({
             <span />
           )}
 
-          {showCharCount ? (
-            <span
-              className={cn(
-                "ml-auto text-xs tabular-nums",
-                exceedsMaxLength ? "text-danger" : "text-text-muted"
-              )}
-            >
-              {STRINGS.promptBox.characterCount(charCount, PROMPT_MAX_LENGTH)}
-            </span>
+          {showTokenEstimate || showCharCount ? (
+            <div className="ml-auto flex items-center gap-3 text-xs tabular-nums">
+              {showTokenEstimate ? (
+                <span className="text-text-muted">
+                  {STRINGS.promptBox.tokenEstimate(
+                    estimatedPromptTokens.toLocaleString("id-ID")
+                  )}
+                </span>
+              ) : null}
+              {showCharCount ? (
+                <span
+                  className={cn(
+                    exceedsMaxLength ? "text-danger" : "text-text-muted"
+                  )}
+                >
+                  {STRINGS.promptBox.characterCount(
+                    charCount,
+                    PROMPT_MAX_LENGTH
+                  )}
+                </span>
+              ) : null}
+            </div>
           ) : null}
         </div>
       ) : null}

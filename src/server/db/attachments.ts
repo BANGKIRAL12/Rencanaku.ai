@@ -170,6 +170,31 @@ export function deleteAttachment(
   return true;
 }
 
+export function listProjectAttachments(
+  db: AppDatabase,
+  projectId: string
+): AttachmentRow[] {
+  return db
+    .select()
+    .from(attachments)
+    .where(eq(attachments.project_id, projectId))
+    .all();
+}
+
+export function setAttachmentSummary(
+  db: AppDatabase,
+  attachmentId: string,
+  summary: string
+): void {
+  if (!isSafeAttachmentId(attachmentId)) {
+    return;
+  }
+  db.update(attachments)
+    .set({ summary: summary.trim() })
+    .where(eq(attachments.id, attachmentId))
+    .run();
+}
+
 export function resolveAttachmentContentPath(
   row: AttachmentRow,
   dataDirOverride?: string

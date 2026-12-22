@@ -29,6 +29,7 @@ import {
   type ChatTransportErrorPayload,
   type WorkspaceUIMessage,
 } from "@/lib/chat-transport";
+import { buildHeaderTokenDisplay } from "@/lib/header-token-display";
 import { resolveActiveModelId } from "@/lib/model-filter";
 import {
   clearPromptDraft,
@@ -70,6 +71,7 @@ export interface WorkspaceViewProps {
   initialFrameCount?: number;
   initialSpeechLang?: string;
   initialTranscriptionModel?: string;
+  initialShowCost?: boolean;
 }
 
 function isLikelyImageFile(file: File): boolean {
@@ -155,10 +157,6 @@ function extractTextFromUiMessage(msg: WorkspaceUIMessage): string {
     .join("");
 }
 
-function formatTokenCount(count: number): string {
-  return count.toLocaleString("id-ID");
-}
-
 export function WorkspaceView({
   initialProject,
   initialMessages,
@@ -169,6 +167,7 @@ export function WorkspaceView({
   initialFrameCount = ATTACHMENT_LIMITS.defaultFramesPerVideo,
   initialSpeechLang = "id-ID",
   initialTranscriptionModel = "",
+  initialShowCost = false,
 }: WorkspaceViewProps) {
   const router = useRouter();
   const { toast } = useToast();
@@ -211,6 +210,7 @@ export function WorkspaceView({
   const [transcriptionModel, setTranscriptionModel] = React.useState(
     initialTranscriptionModel
   );
+  const [showCost, setShowCost] = React.useState(initialShowCost);
   const [videoPhase, setVideoPhase] =
     React.useState<FrameExtractDialogPhase>("configure");
   const videoPhaseRef = React.useRef<FrameExtractDialogPhase>("configure");
@@ -408,6 +408,7 @@ export function WorkspaceView({
           setSpeechLang(settings.general.speechLang);
           setTranscriptionModel(settings.general.transcriptionModel);
           setVideoDefaultFrameCount(clampFrameCount(settings.general.frameCount));
+          setShowCost(settings.general.showCost);
         })
         .catch(() => {
           // Pertahankan nilai terakhir.
@@ -524,6 +525,28 @@ export function WorkspaceView({
     [models, selectedModelId]
   );
   const modelSupportsImage = activeModel?.supportsImage ?? false;
+
+  const headerTokenDisplay = React.useMemo(
+    () =>
+      buildHeaderTokenDisplay({
+        totalTokens: tokenStats.totalTokens,
+        tokensIn: tokenStats.tokensIn,
+        tokensOut: tokenStats.tokensOut,
+        estimated: tokenStats.estimated,
+        showCost,
+        priceIn: activeModel?.priceIn ?? null,
+        priceOut: activeModel?.priceOut ?? null,
+      }),
+    [
+      activeModel?.priceIn,
+      activeModel?.priceOut,
+      showCost,
+      tokenStats.estimated,
+      tokenStats.tokensIn,
+      tokenStats.tokensOut,
+      tokenStats.totalTokens,
+    ]
+  );
 
   const retryLoadModels = React.useCallback(async () => {
     if (!gatewayConfigured) {
@@ -1149,16 +1172,11 @@ export function WorkspaceView({
       headerActions={
         <div className="flex items-center gap-2 sm:gap-3">
           <span
-            className="hidden text-xs font-medium whitespace-nowrap text-text-muted tabular-nums sm:inline"
-            aria-label={STRINGS.project.tokenPlaceholder(
-              formatTokenCount(tokenStats.totalTokens),
-              tokenStats.estimated
-            )}
+            className="max-w-36 truncate text-xs font-medium whitespace-nowrap text-text-muted tabular-nums sm:max-w-none"
+            aria-label={headerTokenDisplay.label}
+            title={headerTokenDisplay.label}
           >
-            {STRINGS.project.tokenPlaceholder(
-              formatTokenCount(tokenStats.totalTokens),
-              tokenStats.estimated
-            )}
+            {headerTokenDisplay.label}
           </span>
           <Button
             variant="secondary"

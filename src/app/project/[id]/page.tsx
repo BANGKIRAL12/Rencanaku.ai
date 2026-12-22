@@ -49,6 +49,7 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
       initialFrameCount={generalSettings.frameCount}
       initialSpeechLang={generalSettings.speechLang}
       initialTranscriptionModel={generalSettings.transcriptionModel}
+      initialShowCost={generalSettings.showCost}
     />
   );
 }

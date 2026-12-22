@@ -54,16 +54,37 @@ function detectRole(body) {
     .join("\n")
     .toLowerCase();
 
+  const classifyRouterFromUserText = () => {
+    if (
+      userText.includes("kenapa") ||
+      userText.includes("mengapa") ||
+      userText.includes("apakah") ||
+      userText.includes("bagaimana") ||
+      userText.includes("?")
+    ) {
+      return "router_discuss";
+    }
+    if (
+      userText.includes("ubah") ||
+      userText.includes("revisi") ||
+      userText.includes("ganti")
+    ) {
+      return "router_revise";
+    }
+    return "router";
+  };
+
   const roleMatch = systemText.match(/\[ROLE:([a-z0-9_-]+)\]/i);
   if (roleMatch && roleMatch[1]) {
-    return roleMatch[1].toLowerCase();
+    const matchedRole = roleMatch[1].toLowerCase();
+    if (matchedRole === "router") {
+      return classifyRouterFromUserText();
+    }
+    return matchedRole;
   }
 
   if (systemText.includes("router")) {
-    if (userText.includes("kenapa") || userText.includes("mengapa")) {
-      return "router_discuss";
-    }
-    return "router";
+    return classifyRouterFromUserText();
   }
   if (systemText.includes("wizard") || systemText.includes("pertanyaan stack")) {
     return "stack_wizard";
@@ -512,13 +533,17 @@ export function createMockGatewayServer(options = {}) {
 
         // Skenario default: normal
         const structuredPayload = scenarios.normal.roles[role];
+        const isTextRolePayload = typeof structuredPayload === "string";
         const wantsJson =
-          body.response_format?.type === "json_schema" ||
-          body.response_format?.type === "json_object" ||
-          structuredPayload !== undefined;
-        const content = wantsJson
-          ? JSON.stringify(structuredPayload ?? scenarios.normal.roles.router)
-          : scenarios.normal.defaultText;
+          !isTextRolePayload &&
+          (body.response_format?.type === "json_schema" ||
+            body.response_format?.type === "json_object" ||
+            structuredPayload !== undefined);
+        const content = isTextRolePayload
+          ? structuredPayload
+          : wantsJson
+            ? JSON.stringify(structuredPayload ?? scenarios.normal.roles.router)
+            : scenarios.normal.defaultText;
 
         if (isStream) {
           const midpoint = Math.max(1, Math.ceil(content.length / 2));

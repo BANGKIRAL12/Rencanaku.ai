@@ -13,6 +13,11 @@
         "intent": "discuss",
         "reason": "Pengguna mengajukan pertanyaan teknis sebelum melanjutkan."
       },
+      "router_revise": {
+        "intent": "revise",
+        "reason": "Pengguna meminta penyesuaian pada hasil tahap saat ini."
+      },
+      "peringkas": "- Ringkasan percakapan: pengguna merancang aplikasi dengan fitur utama dan keputusan yang sudah disepakati.",
       "fitur": {
         "features": [
           {

@@ -75,6 +75,7 @@ export const STRINGS = {
       `Maksimal ${max.toLocaleString("id-ID")} karakter.`,
     characterCount: (current: number, max: number) =>
       `${current.toLocaleString("id-ID")} / ${max.toLocaleString("id-ID")}`,
+    tokenEstimate: (count: string) => `~${count} token (perkiraan)`,
     hintDesktop: "Enter kirim · Shift+Enter baris baru",
     hintTouch: "Enter baris baru",
   },
@@ -416,6 +417,8 @@ export const STRINGS = {
     renameEmptyError: "Judul proyek wajib diisi.",
     tokenPlaceholder: (count: string, estimated: boolean) =>
       estimated ? `${count} token (perkiraan)` : `${count} token`,
+    tokenWithCost: (tokensText: string, costText: string) =>
+      `${tokensText} · ${costText}`,
     stageLockedHint: "Tahap belum terbuka",
     stageCompletedAria: (label: string) => `${label} (selesai)`,
     stageActiveAria: (label: string) => `${label} (sedang berjalan)`,

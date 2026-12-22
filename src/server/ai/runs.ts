@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { countTokens } from "gpt-tokenizer";
+import { calculateTokenCost } from "@/lib/format";
 import type { AppDatabase } from "@/server/db/client";
 import { getModelById } from "@/server/db/models";
 import { aiRuns, projects } from "@/server/db/schema";
@@ -93,15 +94,7 @@ export function calculateCostEstimate(
   if (!model) {
     return null;
   }
-  if (model.priceIn === null && model.priceOut === null) {
-    return null;
-  }
-  const safeIn = Math.max(0, tokensIn);
-  const safeOut = Math.max(0, tokensOut);
-  const cost =
-    (safeIn * (model.priceIn ?? 0) + safeOut * (model.priceOut ?? 0)) /
-    1_000_000;
-  return Number.isFinite(cost) ? cost : null;
+  return calculateTokenCost(tokensIn, tokensOut, model.priceIn, model.priceOut);
 }
 
 /**

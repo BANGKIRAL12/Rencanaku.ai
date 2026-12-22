@@ -56,3 +56,44 @@ export function formatTokenEstimate(tokens: number): string {
   return `~${safe.toLocaleString("id-ID")} token`;
 }
 
+export function calculateTokenCost(
+  tokensIn: number,
+  tokensOut: number,
+  priceIn: number | null,
+  priceOut: number | null
+): number | null {
+  if (priceIn === null && priceOut === null) {
+    return null;
+  }
+  const safeIn = Math.max(0, tokensIn);
+  const safeOut = Math.max(0, tokensOut);
+  const cost =
+    (safeIn * (priceIn ?? 0) + safeOut * (priceOut ?? 0)) / 1_000_000;
+  return Number.isFinite(cost) ? cost : null;
+}
+
+/**
+ * Memformat perkiraan biaya USD dengan 4 angka penting (PRD FR-38).
+ * Menghindari notasi ilmiah untuk nominal kecil.
+ */
+export function formatCostUsd(cost: number): string {
+  if (!Number.isFinite(cost) || cost <= 0) {
+    return "$0,000";
+  }
+  const significant = Number(cost.toPrecision(4));
+  let formatted: string;
+  if (significant >= 1000) {
+    formatted = significant.toLocaleString("id-ID", {
+      maximumSignificantDigits: 4,
+    });
+  } else {
+    const raw = significant.toPrecision(4);
+    if (raw.includes("e") || raw.includes("E")) {
+      const fixed = significant.toFixed(8).replace(/0+$/, "");
+      formatted = fixed.replace(".", ",");
+    } else {
+      formatted = raw.replace(".", ",");
+    }
+  }
+  return `$${formatted}`;
+}
