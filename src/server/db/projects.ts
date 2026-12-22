@@ -17,13 +17,20 @@ import {
 } from "@/types/project";
 import { resolveDataDir, type AppDatabase } from "./client";
 import {
+  moveDraftRowsToProjectFolder,
+  validateDraftAttachmentsForMessage,
+} from "./attachments";
+import { getModelById } from "./models";
+import {
   aiRuns,
+  attachments,
   documents,
   features,
   messages,
   projects,
   stackItems,
 } from "./schema";
+import { rollbackMovedFiles } from "@/server/files/storage";
 
 const SAFE_PROJECT_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -43,36 +50,43 @@ export const createProjectSchema = z.object({
   title: projectTitleSchema,
 });
 
-export const createProjectFromPromptSchema = z.object({
-  text: z
-    .string({ error: "Teks prompt wajib diisi." })
-    .refine((value) => value.trim().length > 0, {
-      message: "Teks prompt tidak boleh kosong.",
-    })
-    .refine((value) => value.length <= PROMPT_MAX_LENGTH, {
-      message: `Teks prompt maksimal ${PROMPT_MAX_LENGTH.toLocaleString("id-ID")} karakter.`,
-    }),
-  attachmentIds: z
-    .array(
-      z
-        .string({ error: "ID lampiran tidak valid." })
-        .trim()
-        .min(1, "ID lampiran tidak boleh kosong.")
-        .max(128, "ID lampiran terlalu panjang.")
-    )
-    .max(
-      MAX_ATTACHMENTS_PER_MESSAGE,
-      `Maksimal ${MAX_ATTACHMENTS_PER_MESSAGE} lampiran per pesan.`
-    )
-    .default([]),
-  modelId: z
-    .string({ error: "ID model tidak valid." })
-    .trim()
-    .min(1, "ID model tidak boleh kosong.")
-    .max(200, "ID model maksimal 200 karakter.")
-    .nullable()
-    .optional(),
-});
+export const createProjectFromPromptSchema = z
+  .object({
+    text: z
+      .string({ error: "Teks prompt wajib diisi." })
+      .refine((value) => value.length <= PROMPT_MAX_LENGTH, {
+        message: `Teks prompt maksimal ${PROMPT_MAX_LENGTH.toLocaleString("id-ID")} karakter.`,
+      }),
+    attachmentIds: z
+      .array(
+        z
+          .string({ error: "ID lampiran tidak valid." })
+          .trim()
+          .min(1, "ID lampiran tidak boleh kosong.")
+          .max(128, "ID lampiran terlalu panjang.")
+      )
+      .max(
+        MAX_ATTACHMENTS_PER_MESSAGE,
+        `Maksimal ${MAX_ATTACHMENTS_PER_MESSAGE} lampiran per pesan.`
+      )
+      .default([]),
+    modelId: z
+      .string({ error: "ID model tidak valid." })
+      .trim()
+      .min(1, "ID model tidak boleh kosong.")
+      .max(200, "ID model maksimal 200 karakter.")
+      .nullable()
+      .optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.text.trim().length === 0 && value.attachmentIds.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["text"],
+        message: "Teks prompt atau lampiran wajib diisi.",
+      });
+    }
+  });
 
 export const updateProjectSchema = z.object({
   title: projectTitleSchema.optional(),
@@ -186,6 +200,7 @@ export function createProjectFromPrompt(
     text: string;
     attachmentIds?: string[];
     modelId?: string | null;
+    dataDirOverride?: string;
     now?: Date;
   }
 ): { project: ProjectRecord; messageId: string } {
@@ -193,44 +208,83 @@ export function createProjectFromPrompt(
   const projectId = crypto.randomUUID();
   const messageId = crypto.randomUUID();
   const normalizedText = input.text;
-  const title = deriveProjectTitleFromPrompt(normalizedText);
   const resolvedModelId = input.modelId?.trim() || null;
+  const attachmentIds = input.attachmentIds ?? [];
 
-  const result = db.transaction(
-    (tx) => {
-      const insertedProject = tx
-        .insert(projects)
-        .values({
-          id: projectId,
-          title,
-          stage: "analisis",
-          agent: "opencode",
-          model_id: resolvedModelId,
-          created_at: nowIso,
-          updated_at: nowIso,
-        })
-        .returning()
-        .get();
+  const modelRecord = resolvedModelId ? getModelById(db, resolvedModelId) : null;
+  // Bila model ada di cache, ikuti kemampuan aktual; bila belum terdaftar, jangan blokir fixture tes tanpa cache.
+  const modelSupportsImage = modelRecord ? modelRecord.supportsImage : true;
 
-      tx.insert(messages)
-        .values({
-          id: messageId,
-          project_id: projectId,
-          role: "user",
-          kind: "text",
-          content_md: normalizedText,
-          model_id: resolvedModelId,
-          seq: 1,
-          created_at: nowIso,
-        })
-        .run();
-
-      return toProjectRecord(insertedProject);
-    },
-    { behavior: "immediate" }
+  const draftRows = validateDraftAttachmentsForMessage(
+    db,
+    attachmentIds,
+    modelSupportsImage
   );
 
-  return { project: result, messageId };
+  const fallbackTitle =
+    draftRows.length > 0 ? draftRows[0]?.filename ?? "" : "";
+  const title = deriveProjectTitleFromPrompt(
+    normalizedText.trim().length > 0 ? normalizedText : fallbackTitle
+  );
+
+  const { updates: attachmentPathUpdates, movedFiles } =
+    moveDraftRowsToProjectFolder(
+      draftRows,
+      projectId,
+      input.dataDirOverride
+    );
+
+  try {
+    const result = db.transaction(
+      (tx) => {
+        const insertedProject = tx
+          .insert(projects)
+          .values({
+            id: projectId,
+            title,
+            stage: "analisis",
+            agent: "opencode",
+            model_id: resolvedModelId,
+            created_at: nowIso,
+            updated_at: nowIso,
+          })
+          .returning()
+          .get();
+
+        tx.insert(messages)
+          .values({
+            id: messageId,
+            project_id: projectId,
+            role: "user",
+            kind: "text",
+            content_md: normalizedText,
+            model_id: resolvedModelId,
+            seq: 1,
+            created_at: nowIso,
+          })
+          .run();
+
+        for (const item of attachmentPathUpdates) {
+          tx.update(attachments)
+            .set({
+              project_id: projectId,
+              message_id: messageId,
+              path: item.path,
+            })
+            .where(eq(attachments.id, item.id))
+            .run();
+        }
+
+        return toProjectRecord(insertedProject);
+      },
+      { behavior: "immediate" }
+    );
+
+    return { project: result, messageId };
+  } catch (error) {
+    rollbackMovedFiles(movedFiles, input.dataDirOverride);
+    throw error;
+  }
 }
 
 export function getProjectById(

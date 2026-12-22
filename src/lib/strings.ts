@@ -84,7 +84,24 @@ export const STRINGS = {
     image: "Gambar atau screenshot",
     document: "Dokumen (md, txt, html, pdf, json, csv)",
     video: "Rekaman layar",
+    textOnlyTooltip: "Model ini hanya mendukung teks",
+    videoComingSoonTooltip: "Rekaman layar akan aktif pada langkah berikutnya.",
+    limitReachedTooltip: (max: number) =>
+      `Maksimal ${max} lampiran per pesan.`,
     comingSoonTooltip: "Lampiran akan aktif pada langkah berikutnya.",
+  },
+  attachments: {
+    listLabel: "Lampiran pesan",
+    uploading: "Mengunggah...",
+    truncatedLabel: "dipotong",
+    removeAria: (filename: string) => `Hapus lampiran ${filename}`,
+    dropHint: "Lepas berkas untuk melampirkan",
+    maxCountError: (max: number) => `Maksimal ${max} lampiran per pesan.`,
+    imageBlockedByModelError:
+      "Hapus gambar atau pilih model yang mendukung gambar",
+    textOnlyError: "Model ini hanya mendukung teks",
+    uploadError: "Gagal mengunggah lampiran.",
+    deleteError: "Gagal menghapus lampiran.",
   },
   modelCombobox: {
     triggerAria: "Pilih model AI",

@@ -17,6 +17,7 @@ import {
   listProjects,
 } from "@/server/db/projects";
 import { getDefaultModelId, getGatewayConfig } from "@/server/db/settings";
+import { AttachmentProcessError } from "@/server/files/errors";
 
 export const dynamic = "force-dynamic";
 
@@ -112,6 +113,11 @@ export async function POST(request: Request): Promise<NextResponse> {
       mergeSetCookieHeaders(responseHeaders, response);
       return response;
     } catch (error) {
+      if (error instanceof AttachmentProcessError) {
+        const errorResponse = apiError(error.code, error.message, error.status);
+        mergeSetCookieHeaders(responseHeaders, errorResponse);
+        return errorResponse;
+      }
       logger.error("Gagal membuat proyek dari prompt", { error });
       return apiError(
         "INTERNAL",

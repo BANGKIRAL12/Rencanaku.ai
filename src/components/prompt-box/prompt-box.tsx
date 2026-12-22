@@ -4,9 +4,14 @@ import * as React from "react";
 import { ArrowUp, CircleAlert, Loader } from "lucide-react";
 import { STRINGS } from "@/lib/strings";
 import { cn } from "@/lib/utils";
-import { PROMPT_MAX_LENGTH } from "@/types/project";
+import {
+  ATTACHMENT_LIMITS,
+  type ClientAttachmentItem,
+} from "@/types/attachments";
 import type { ModelRecord } from "@/types/models";
+import { PROMPT_MAX_LENGTH } from "@/types/project";
 import { AttachMenu } from "./attach-menu";
+import { AttachmentChip } from "./attachment-chip";
 import { MicButton } from "./mic-button";
 import { ModelCombobox } from "./model-combobox";
 
@@ -22,6 +27,9 @@ export interface PromptBoxProps {
   modelsLoading?: boolean;
   modelsError?: string | null;
   onRetryModels?: () => void;
+  attachments?: ClientAttachmentItem[];
+  onFilesSelected?: (files: File[]) => void;
+  onRemoveAttachment?: (localId: string) => void;
   gatewayConfigured?: boolean;
   submitting?: boolean;
   error?: string | null;
@@ -43,6 +51,9 @@ export function PromptBox({
   modelsLoading = false,
   modelsError = null,
   onRetryModels,
+  attachments = [],
+  onFilesSelected,
+  onRemoveAttachment,
   gatewayConfigured = true,
   submitting = false,
   error = null,
@@ -53,6 +64,8 @@ export function PromptBox({
 }: PromptBoxProps) {
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
   const errorId = React.useId();
+  const dragDepthRef = React.useRef(0);
+  const [isDragging, setIsDragging] = React.useState(false);
   const [isTouchDevice, setIsTouchDevice] = React.useState(false);
 
   React.useEffect(() => {
@@ -78,15 +91,42 @@ export function PromptBox({
     element.style.height = `${element.scrollHeight}px`;
   }, [value]);
 
+  const activeModel = React.useMemo(
+    () => models.find((model) => model.id === selectedModelId) ?? null,
+    [models, selectedModelId]
+  );
+  const modelSupportsImage = activeModel?.supportsImage ?? false;
+
+  const readyAttachments = attachments.filter((item) => item.status === "ready");
+  const hasUploadingAttachment = attachments.some(
+    (item) => item.status === "uploading"
+  );
+  const hasReadyImage = readyAttachments.some(
+    (item) => item.kind === "image" || item.kind === "frame"
+  );
+  const isImageBlockedByModel = hasReadyImage && !modelSupportsImage;
+  const activeAttachmentCount = attachments.filter(
+    (item) => item.status !== "error"
+  ).length;
+
   const charCount = value.length;
   const exceedsMaxLength = charCount > PROMPT_MAX_LENGTH;
-  const trimmedEmpty = value.trim().length === 0;
+  const hasContent = value.trim().length > 0 || readyAttachments.length > 0;
   const canSubmit =
-    gatewayConfigured && !trimmedEmpty && !exceedsMaxLength && !submitting;
+    gatewayConfigured &&
+    hasContent &&
+    !hasUploadingAttachment &&
+    !isImageBlockedByModel &&
+    !exceedsMaxLength &&
+    !submitting;
 
   const displayedError =
     error ??
-    (exceedsMaxLength ? STRINGS.promptBox.maxLengthError(PROMPT_MAX_LENGTH) : null);
+    (isImageBlockedByModel
+      ? STRINGS.attachments.imageBlockedByModelError
+      : exceedsMaxLength
+        ? STRINGS.promptBox.maxLengthError(PROMPT_MAX_LENGTH)
+        : null);
 
   const showCharCount = charCount >= CHAR_COUNTER_THRESHOLD;
 
@@ -113,6 +153,75 @@ export function PromptBox({
     }
   };
 
+  const handlePaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!onFilesSelected || submitting) {
+      return;
+    }
+    const items = event.clipboardData?.items;
+    if (!items || items.length === 0) {
+      return;
+    }
+    const imageFiles: File[] = [];
+    for (let i = 0; i < items.length; i += 1) {
+      const entry = items[i];
+      if (entry && entry.kind === "file" && entry.type.startsWith("image/")) {
+        const file = entry.getAsFile();
+        if (file) {
+          imageFiles.push(file);
+        }
+      }
+    }
+    if (imageFiles.length > 0) {
+      event.preventDefault();
+      onFilesSelected(imageFiles);
+    }
+  };
+
+  const hasDraggedFiles = (event: React.DragEvent<HTMLDivElement>) =>
+    Array.from(event.dataTransfer?.types ?? []).includes("Files");
+
+  const handleDragEnter = (event: React.DragEvent<HTMLDivElement>) => {
+    if (!onFilesSelected || submitting || !hasDraggedFiles(event)) {
+      return;
+    }
+    event.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDragging(true);
+  };
+
+  const handleDragOver = (event: React.DragEvent<HTMLDivElement>) => {
+    if (!onFilesSelected || submitting || !hasDraggedFiles(event)) {
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  };
+
+  const handleDragLeave = (event: React.DragEvent<HTMLDivElement>) => {
+    if (!onFilesSelected || !hasDraggedFiles(event)) {
+      return;
+    }
+    event.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragging(false);
+    }
+  };
+
+  const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    if (!onFilesSelected || submitting || !hasDraggedFiles(event)) {
+      return;
+    }
+    event.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDragging(false);
+
+    const droppedFiles = Array.from(event.dataTransfer.files ?? []);
+    if (droppedFiles.length > 0) {
+      onFilesSelected(droppedFiles);
+    }
+  };
+
   return (
     <form
       onSubmit={handleFormSubmit}
@@ -120,16 +229,55 @@ export function PromptBox({
       noValidate
     >
       <div
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
         className={cn(
-          "flex w-full flex-col justify-between rounded-xl border bg-surface transition-colors duration-150 ease-out",
+          "relative flex w-full flex-col justify-between rounded-xl border bg-surface transition-colors duration-150 ease-out",
           variant === "home"
             ? "min-h-prompt-home shadow-prompt"
             : "min-h-prompt-workspace",
-          displayedError
-            ? "border-danger focus-within:border-danger"
-            : "border-border-strong focus-within:border-accent"
+          isDragging
+            ? "border-accent bg-accent-subtle"
+            : displayedError
+              ? "border-danger focus-within:border-danger"
+              : "border-border-strong focus-within:border-accent"
         )}
       >
+        {isDragging ? (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-accent-subtle/90 text-sm font-medium text-text">
+            {STRINGS.attachments.dropHint}
+          </div>
+        ) : null}
+
+        {attachments.length > 0 ? (
+          <div
+            role="list"
+            aria-label={STRINGS.attachments.listLabel}
+            className="flex gap-2 overflow-x-auto px-3 pt-3"
+          >
+            {attachments.map((item) => {
+              const isItemImage =
+                item.kind === "image" || item.kind === "frame";
+              return (
+                <div key={item.localId} role="listitem">
+                  <AttachmentChip
+                    item={item}
+                    onRemove={(id) => onRemoveAttachment?.(id)}
+                    unsupportedByModel={
+                      isItemImage &&
+                      item.status === "ready" &&
+                      !modelSupportsImage
+                    }
+                    disabled={submitting}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+
         <label htmlFor="rencanaku-prompt-input" className="sr-only">
           {STRINGS.promptBox.inputLabel}
         </label>
@@ -139,6 +287,7 @@ export function PromptBox({
           value={value}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
           placeholder={placeholder}
           rows={variant === "home" ? 2 : 1}
           maxLength={PROMPT_MAX_LENGTH}
@@ -154,7 +303,13 @@ export function PromptBox({
 
         <div className="flex h-12 shrink-0 items-center justify-between gap-2 px-3 py-2">
           <div className="flex min-w-0 items-center gap-1">
-            <AttachMenu disabled={submitting} />
+            <AttachMenu
+              disabled={submitting}
+              modelSupportsImage={modelSupportsImage}
+              attachmentCount={activeAttachmentCount}
+              maxAttachments={ATTACHMENT_LIMITS.maxPerMessage}
+              onFilesSelected={onFilesSelected}
+            />
             <ModelCombobox
               models={models}
               value={selectedModelId}

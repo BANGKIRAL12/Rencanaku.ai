@@ -1,3 +1,4 @@
+import type { AttachmentResponse } from "@/types/attachments";
 import type {
   ProjectDetailResponse,
   ProjectRecord,
@@ -262,4 +263,46 @@ export async function updateModel(
     }
   );
 }
+
+export async function uploadAttachment(input: {
+  file: File;
+  modelId: string | null;
+  frameGroup?: string;
+  frameLabel?: string;
+  signal?: AbortSignal;
+}): Promise<AttachmentResponse> {
+  const formData = new FormData();
+  formData.append("file", input.file);
+  if (input.modelId) {
+    formData.append("modelId", input.modelId);
+  }
+  if (input.frameGroup) {
+    formData.append("frameGroup", input.frameGroup);
+  }
+  if (input.frameLabel) {
+    formData.append("frameLabel", input.frameLabel);
+  }
+
+  const response = await fetch("/api/attachments", {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    body: formData,
+    signal: input.signal,
+  });
+
+  if (!response.ok) {
+    const errorPayload = await parseErrorResponse(response);
+    throw new ApiClientError(response.status, errorPayload);
+  }
+
+  return (await response.json()) as AttachmentResponse;
+}
+
+export async function deleteAttachment(id: string): Promise<void> {
+  await requestJson<void>(`/api/attachments/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
 

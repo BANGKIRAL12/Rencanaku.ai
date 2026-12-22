@@ -5,11 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import {
   ApiClientError,
   createProjectFromPrompt,
+  deleteAttachment,
   listModels,
   updateSettings,
+  uploadAttachment,
 } from "@/lib/api-client";
 import { resolveActiveModelId } from "@/lib/model-filter";
 import {
@@ -19,6 +22,10 @@ import {
   writePromptDraft,
 } from "@/lib/prompt-draft";
 import { STRINGS } from "@/lib/strings";
+import {
+  ATTACHMENT_LIMITS,
+  type ClientAttachmentItem,
+} from "@/types/attachments";
 import type { ModelRecord } from "@/types/models";
 import { PromptBox } from "./prompt-box";
 
@@ -30,12 +37,30 @@ export interface HomePromptSectionProps {
 
 const HOME_DRAFT_SCOPE = "home";
 
+function isLikelyImageFile(file: File): boolean {
+  if (file.type.startsWith("image/")) {
+    return true;
+  }
+  return /\.(png|jpe?g|webp|gif)$/i.test(file.name);
+}
+
+function createLocalId(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function HomePromptSection({
   gatewayConfigured,
   initialModels,
   initialDefaultModelId,
 }: HomePromptSectionProps) {
   const router = useRouter();
+  const { toast } = useToast();
 
   const [promptText, setPromptText] = React.useState("");
   const [draftLoaded, setDraftLoaded] = React.useState(false);
@@ -50,16 +75,34 @@ export function HomePromptSection({
     () => resolveActiveModelId(initialModels, [initialDefaultModelId])
   );
 
+  const [attachments, setAttachments] = React.useState<ClientAttachmentItem[]>(
+    []
+  );
+  const uploadControllersRef = React.useRef<Map<string, AbortController>>(
+    new Map()
+  );
+
   const [submitting, setSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
 
   const mountedRef = React.useRef(true);
   React.useEffect(() => {
     mountedRef.current = true;
+    const controllers = uploadControllersRef.current;
     return () => {
       mountedRef.current = false;
+      for (const controller of controllers.values()) {
+        controller.abort();
+      }
+      controllers.clear();
     };
   }, []);
+
+  const activeModel = React.useMemo(
+    () => models.find((model) => model.id === selectedModelId) ?? null,
+    [models, selectedModelId]
+  );
+  const modelSupportsImage = activeModel?.supportsImage ?? false;
 
   // Muat draf tersimpan dari localStorage saat komponen aktif di browser
   React.useEffect(() => {
@@ -174,6 +217,9 @@ export function HomePromptSection({
 
   const handleModelChange = (modelId: string) => {
     setSelectedModelId(modelId);
+    if (submitError) {
+      setSubmitError(null);
+    }
     void updateSettings({ defaultModelId: modelId }).catch(() => {
       // Pemilihan lokal tetap berlaku bila penyimpanan preferensi gagal.
     });
@@ -186,12 +232,194 @@ export function HomePromptSection({
     }
   };
 
+  const handleFilesSelected = React.useCallback(
+    (files: File[]) => {
+      if (files.length === 0) {
+        return;
+      }
+      if (submitError) {
+        setSubmitError(null);
+      }
+
+      const activeCount = attachments.filter(
+        (item) => item.status !== "error"
+      ).length;
+      const remainingSlots = ATTACHMENT_LIMITS.maxPerMessage - activeCount;
+
+      if (remainingSlots <= 0) {
+        toast({
+          title: STRINGS.attachments.maxCountError(
+            ATTACHMENT_LIMITS.maxPerMessage
+          ),
+          variant: "warning",
+        });
+        return;
+      }
+
+      const selectedFiles = files.slice(0, remainingSlots);
+      if (files.length > remainingSlots) {
+        toast({
+          title: STRINGS.attachments.maxCountError(
+            ATTACHMENT_LIMITS.maxPerMessage
+          ),
+          variant: "warning",
+        });
+      }
+
+      for (const file of selectedFiles) {
+        const isImage = isLikelyImageFile(file);
+        if (isImage && !modelSupportsImage) {
+          toast({
+            title: STRINGS.attachments.textOnlyError,
+            description: file.name,
+            variant: "warning",
+          });
+          continue;
+        }
+
+        const localId = createLocalId();
+        const placeholder: ClientAttachmentItem = {
+          localId,
+          id: null,
+          kind: isImage ? "image" : "document",
+          filename: file.name || "lampiran",
+          sizeBytes: file.size,
+          tokenEstimate: 0,
+          truncated: false,
+          thumbUrl: null,
+          status: "uploading",
+          error: null,
+        };
+
+        setAttachments((prev) => [...prev, placeholder]);
+
+        const controller = new AbortController();
+        uploadControllersRef.current.set(localId, controller);
+
+        void uploadAttachment({
+          file,
+          modelId: selectedModelId,
+          signal: controller.signal,
+        })
+          .then((response) => {
+            uploadControllersRef.current.delete(localId);
+            if (!mountedRef.current) {
+              return;
+            }
+            const uploaded = response.attachment;
+            setAttachments((prev) =>
+              prev.map((item) =>
+                item.localId === localId
+                  ? {
+                      localId,
+                      id: uploaded.id,
+                      kind: uploaded.kind,
+                      filename: uploaded.filename,
+                      sizeBytes: uploaded.size_bytes,
+                      tokenEstimate: uploaded.token_estimate,
+                      truncated: uploaded.truncated,
+                      thumbUrl: uploaded.thumb_url,
+                      status: "ready",
+                      error: null,
+                    }
+                  : item
+              )
+            );
+          })
+          .catch((error: unknown) => {
+            uploadControllersRef.current.delete(localId);
+            if (controller.signal.aborted || !mountedRef.current) {
+              return;
+            }
+            if (error instanceof ApiClientError && error.status === 401) {
+              router.push("/login");
+              return;
+            }
+            const message =
+              error instanceof ApiClientError
+                ? error.message
+                : STRINGS.attachments.uploadError;
+
+            setAttachments((prev) =>
+              prev.map((item) =>
+                item.localId === localId
+                  ? {
+                      ...item,
+                      status: "error",
+                      error: message,
+                    }
+                  : item
+              )
+            );
+            toast({
+              title: STRINGS.attachments.uploadError,
+              description: message,
+              variant: "error",
+            });
+          });
+      }
+    },
+    [attachments, modelSupportsImage, router, selectedModelId, submitError, toast]
+  );
+
+  const handleRemoveAttachment = React.useCallback(
+    (localId: string) => {
+      const controller = uploadControllersRef.current.get(localId);
+      if (controller) {
+        controller.abort();
+        uploadControllersRef.current.delete(localId);
+      }
+
+      const target = attachments.find((item) => item.localId === localId);
+      setAttachments((prev) => prev.filter((item) => item.localId !== localId));
+      if (submitError) {
+        setSubmitError(null);
+      }
+
+      if (target?.id) {
+        void deleteAttachment(target.id).catch((error: unknown) => {
+          if (!mountedRef.current) {
+            return;
+          }
+          if (error instanceof ApiClientError && error.status === 401) {
+            router.push("/login");
+            return;
+          }
+          toast({
+            title: STRINGS.attachments.deleteError,
+            description:
+              error instanceof ApiClientError ? error.message : undefined,
+            variant: "error",
+          });
+        });
+      }
+    },
+    [attachments, router, submitError, toast]
+  );
+
   const handleSubmit = async () => {
     if (!gatewayConfigured || submitting) {
       return;
     }
+
+    const readyAttachments = attachments.filter(
+      (item) => item.status === "ready" && item.id !== null
+    );
+    const hasUploading = attachments.some((item) => item.status === "uploading");
+    if (hasUploading) {
+      return;
+    }
+
+    const hasReadyImage = readyAttachments.some(
+      (item) => item.kind === "image" || item.kind === "frame"
+    );
+    if (hasReadyImage && !modelSupportsImage) {
+      setSubmitError(STRINGS.attachments.imageBlockedByModelError);
+      return;
+    }
+
     const trimmed = promptText.trim();
-    if (!trimmed) {
+    if (!trimmed && readyAttachments.length === 0) {
       return;
     }
 
@@ -200,10 +428,13 @@ export function HomePromptSection({
     try {
       const result = await createProjectFromPrompt({
         text: promptText,
-        attachmentIds: [],
+        attachmentIds: readyAttachments
+          .map((item) => item.id)
+          .filter((id): id is string => id !== null),
         modelId: selectedModelId,
       });
       clearPromptDraft(HOME_DRAFT_SCOPE);
+      setAttachments([]);
       router.push(`/project/${encodeURIComponent(result.projectId)}`);
     } catch (error) {
       if (error instanceof ApiClientError && error.status === 401) {
@@ -260,6 +491,9 @@ export function HomePromptSection({
         onRetryModels={() => {
           void retryLoadModels();
         }}
+        attachments={attachments}
+        onFilesSelected={handleFilesSelected}
+        onRemoveAttachment={handleRemoveAttachment}
         gatewayConfigured={gatewayConfigured}
         submitting={submitting}
         error={submitError}
