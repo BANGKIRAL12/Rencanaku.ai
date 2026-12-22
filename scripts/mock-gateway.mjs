@@ -1,4 +1,639 @@
-process.stderr.write(
-  "Stub: scripts/mock-gateway.mjs akan diimplementasikan pada Step S-12.\n"
-);
-process.exit(1);
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const DEFAULT_FIXTURES_DIR = path.resolve(__dirname, "..", "tests", "fixtures");
+
+function readJsonFixture(fixturesDir, filename) {
+  const fullPath = path.join(fixturesDir, filename);
+  return JSON.parse(fs.readFileSync(fullPath, "utf8"));
+}
+
+function readRequestBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+function detectScenario(req, body, defaultScenario) {
+  const headerScenario = req.headers["x-mock-scenario"];
+  if (typeof headerScenario === "string" && headerScenario.trim()) {
+    return headerScenario.trim();
+  }
+
+  const messages = Array.isArray(body?.messages) ? body.messages : [];
+  const systemText = messages
+    .filter((m) => m?.role === "system")
+    .map((m) => (typeof m.content === "string" ? m.content : ""))
+    .join("\n");
+
+  const markerMatch = systemText.match(/\[SCENARIO:([a-z0-9_-]+)\]/i);
+  if (markerMatch && markerMatch[1]) {
+    return markerMatch[1].toLowerCase();
+  }
+
+  return defaultScenario;
+}
+
+function detectRole(body) {
+  const messages = Array.isArray(body?.messages) ? body.messages : [];
+  const systemText = messages
+    .filter((m) => m?.role === "system")
+    .map((m) => (typeof m.content === "string" ? m.content : ""))
+    .join("\n")
+    .toLowerCase();
+  const userText = messages
+    .filter((m) => m?.role === "user")
+    .map((m) => (typeof m.content === "string" ? m.content : ""))
+    .join("\n")
+    .toLowerCase();
+
+  const roleMatch = systemText.match(/\[ROLE:([a-z0-9_-]+)\]/i);
+  if (roleMatch && roleMatch[1]) {
+    return roleMatch[1].toLowerCase();
+  }
+
+  if (systemText.includes("router")) {
+    if (userText.includes("kenapa") || userText.includes("mengapa")) {
+      return "router_discuss";
+    }
+    return "router";
+  }
+  if (systemText.includes("wizard") || systemText.includes("pertanyaan stack")) {
+    return "stack_wizard";
+  }
+  if (systemText.includes("perencana fitur") || systemText.includes("daftar fitur")) {
+    return "fitur";
+  }
+  return "default";
+}
+
+function sendJson(res, status, payload) {
+  const serialized = JSON.stringify(payload);
+  res.writeHead(status, {
+    "Content-Type": "application/json",
+    "Content-Length": Buffer.byteLength(serialized),
+  });
+  res.end(serialized);
+}
+
+function sendChatCompletionJson(res, { model, content, finishReason = "stop", usage }) {
+  const payload = {
+    id: `chatcmpl-mock-${Date.now()}`,
+    object: "chat.completion",
+    created: Math.floor(Date.now() / 1000),
+    model: model || "mock-gpt-4.1",
+    choices: [
+      {
+        index: 0,
+        message: { role: "assistant", content },
+        finish_reason: finishReason,
+      },
+    ],
+  };
+  if (usage !== null) {
+    payload.usage = usage ?? {
+      prompt_tokens: 42,
+      completion_tokens: Math.max(1, Math.ceil(content.length / 4)),
+      total_tokens: 42 + Math.max(1, Math.ceil(content.length / 4)),
+    };
+  }
+  sendJson(res, 200, payload);
+}
+
+function writeSseChunk(res, data) {
+  res.write(`data: ${JSON.stringify(data)}\n\n`);
+}
+
+function sendChatCompletionStream(
+  req,
+  res,
+  { model, chunks, finishReason = "stop", intervalMs = 0, includeUsage = true, onAbort }
+) {
+  const completionId = `chatcmpl-mock-${Date.now()}`;
+  const created = Math.floor(Date.now() / 1000);
+  const resolvedModel = model || "mock-gpt-4.1";
+
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+  });
+
+  let closed = false;
+  let timer = null;
+
+  const markClosed = () => {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  req.on("aborted", () => {
+    if (!closed) {
+      onAbort?.();
+    }
+    markClosed();
+  });
+
+  res.on("close", () => {
+    if (!res.writableEnded && !closed) {
+      onAbort?.();
+    }
+    markClosed();
+  });
+
+  const emitChunk = (index) => {
+    if (closed) {
+      return;
+    }
+
+    if (index < chunks.length) {
+      writeSseChunk(res, {
+        id: completionId,
+        object: "chat.completion.chunk",
+        created,
+        model: resolvedModel,
+        choices: [
+          {
+            index: 0,
+            delta: index === 0 ? { role: "assistant", content: chunks[index] } : { content: chunks[index] },
+            finish_reason: null,
+          },
+        ],
+      });
+
+      if (intervalMs > 0) {
+        timer = setTimeout(() => emitChunk(index + 1), intervalMs);
+      } else {
+        setImmediate(() => emitChunk(index + 1));
+      }
+      return;
+    }
+
+    writeSseChunk(res, {
+      id: completionId,
+      object: "chat.completion.chunk",
+      created,
+      model: resolvedModel,
+      choices: [
+        {
+          index: 0,
+          delta: {},
+          finish_reason: finishReason,
+        },
+      ],
+    });
+
+    if (includeUsage) {
+      const completionTokens = Math.max(
+        1,
+        Math.ceil(chunks.join("").length / 4)
+      );
+      writeSseChunk(res, {
+        id: completionId,
+        object: "chat.completion.chunk",
+        created,
+        model: resolvedModel,
+        choices: [],
+        usage: {
+          prompt_tokens: 30,
+          completion_tokens: completionTokens,
+          total_tokens: 30 + completionTokens,
+        },
+      });
+    }
+
+    res.write("data: [DONE]\n\n");
+    markClosed();
+    res.end();
+  };
+
+  emitChunk(0);
+}
+
+export function createMockGatewayServer(options = {}) {
+  const fixturesDir = options.fixturesDir || DEFAULT_FIXTURES_DIR;
+  const modelsFixture = readJsonFixture(fixturesDir, "mock-gateway-models.json");
+  const scenarios = readJsonFixture(fixturesDir, "mock-gateway-scenarios.json");
+
+  let defaultScenario = options.scenario || process.env.MOCK_GATEWAY_SCENARIO || "normal";
+  const stats = {
+    requests: 0,
+    activeRequests: 0,
+    abortedRequests: 0,
+    chatRequests: 0,
+    invalidThenValidAttempt: 0,
+    alwaysInvalidAttempt: 0,
+    lastAuthHeader: null,
+    lastRequestBody: null,
+    requestLog: [],
+  };
+
+  const resetStats = () => {
+    stats.requests = 0;
+    stats.activeRequests = 0;
+    stats.abortedRequests = 0;
+    stats.chatRequests = 0;
+    stats.invalidThenValidAttempt = 0;
+    stats.alwaysInvalidAttempt = 0;
+    stats.lastAuthHeader = null;
+    stats.lastRequestBody = null;
+    stats.requestLog = [];
+  };
+
+  const server = http.createServer(async (req, res) => {
+    const parsedUrl = new URL(req.url || "/", "http://127.0.0.1");
+    const pathname = parsedUrl.pathname;
+
+    // Endpoint kontrol khusus tes (bukan bagian API OpenAI).
+    if (pathname === "/__mock/stats" && req.method === "GET") {
+      sendJson(res, 200, { ...stats, defaultScenario });
+      return;
+    }
+
+    if (pathname === "/__mock/reset" && req.method === "POST") {
+      const raw = await readRequestBody(req);
+      resetStats();
+      if (raw.length > 0) {
+        try {
+          const parsed = JSON.parse(raw.toString("utf8"));
+          if (typeof parsed.scenario === "string" && parsed.scenario.trim()) {
+            defaultScenario = parsed.scenario.trim();
+          }
+        } catch {
+          // Abaikan body opsional yang tidak valid.
+        }
+      }
+      sendJson(res, 200, { ok: true, defaultScenario });
+      return;
+    }
+
+    stats.requests += 1;
+    stats.activeRequests += 1;
+    stats.lastAuthHeader = req.headers.authorization || null;
+
+    let decremented = false;
+    const doneActive = () => {
+      if (!decremented) {
+        decremented = true;
+        stats.activeRequests = Math.max(0, stats.activeRequests - 1);
+      }
+    };
+    res.on("finish", doneActive);
+    res.on("close", doneActive);
+
+    const recordAbort = () => {
+      stats.abortedRequests += 1;
+    };
+
+    try {
+      // Skenario 401 lewat header atau default.
+      const headerScenario = req.headers["x-mock-scenario"];
+      const preScenario =
+        typeof headerScenario === "string" && headerScenario.trim()
+          ? headerScenario.trim()
+          : defaultScenario;
+
+      if (preScenario === "error-401") {
+        sendJson(res, 401, {
+          error: {
+            message: "API key tidak valid (mock 401).",
+            type: "authentication_error",
+          },
+        });
+        return;
+      }
+
+      if (pathname === "/v1/models" && req.method === "GET") {
+        sendJson(res, 200, modelsFixture);
+        return;
+      }
+
+      if (pathname === "/v1/audio/transcriptions" && req.method === "POST") {
+        await readRequestBody(req);
+        if (preScenario === "timeout") {
+          const timer = setTimeout(() => {
+            if (!res.writableEnded) {
+              sendJson(res, 200, scenarios.transcription);
+            }
+          }, scenarios.timeout.delayMs);
+          req.on("close", () => {
+            clearTimeout(timer);
+            if (!res.writableEnded) {
+              recordAbort();
+            }
+          });
+          return;
+        }
+        sendJson(res, 200, scenarios.transcription);
+        return;
+      }
+
+      if (pathname === "/v1/chat/completions" && req.method === "POST") {
+        stats.chatRequests += 1;
+        const rawBody = await readRequestBody(req);
+        let body = {};
+        try {
+          body = JSON.parse(rawBody.toString("utf8"));
+        } catch {
+          sendJson(res, 400, {
+            error: { message: "Body JSON tidak valid.", type: "invalid_request_error" },
+          });
+          return;
+        }
+        stats.lastRequestBody = body;
+
+        const scenario = detectScenario(req, body, defaultScenario);
+        const role = detectRole(body);
+        const isStream = body.stream === true;
+        const includeUsage = body.stream_options?.include_usage !== false;
+
+        stats.requestLog.push({
+          scenario,
+          role,
+          stream: isStream,
+          responseFormat: body.response_format?.type ?? null,
+        });
+
+        if (scenario === "error-401") {
+          sendJson(res, 401, {
+            error: {
+              message: "API key tidak valid (mock 401).",
+              type: "authentication_error",
+            },
+          });
+          return;
+        }
+
+        if (scenario === "timeout") {
+          const delayMs = options.timeoutDelayMs ?? scenarios.timeout.delayMs;
+          const timer = setTimeout(() => {
+            if (!res.writableEnded) {
+              sendChatCompletionJson(res, {
+                model: body.model,
+                content: scenarios.timeout.text,
+              });
+            }
+          }, delayMs);
+          const onClose = () => {
+            clearTimeout(timer);
+            if (!res.writableEnded) {
+              recordAbort();
+            }
+          };
+          req.on("aborted", onClose);
+          res.on("close", onClose);
+          return;
+        }
+
+        if (scenario === "slow-stream") {
+          const slow = scenarios.slowStream;
+          const intervalMs = options.slowStreamIntervalMs ?? slow.intervalMs;
+          if (isStream) {
+            sendChatCompletionStream(req, res, {
+              model: body.model,
+              chunks: slow.chunks,
+              intervalMs,
+              includeUsage,
+              onAbort: recordAbort,
+            });
+          } else {
+            const timer = setTimeout(() => {
+              if (!res.writableEnded) {
+                sendChatCompletionJson(res, {
+                  model: body.model,
+                  content: slow.chunks.join(""),
+                });
+              }
+            }, intervalMs * slow.chunks.length);
+            res.on("close", () => {
+              clearTimeout(timer);
+              if (!res.writableEnded) {
+                recordAbort();
+              }
+            });
+          }
+          return;
+        }
+
+        if (scenario === "reject-structured-output") {
+          if (body.response_format?.type === "json_schema") {
+            sendJson(res, 400, {
+              error: {
+                message: "response_format type json_schema is not supported by this model.",
+                type: "invalid_request_error",
+              },
+            });
+            return;
+          }
+          const payload = scenarios.normal.roles[role] ?? scenarios.normal.roles.router;
+          sendChatCompletionJson(res, {
+            model: body.model,
+            content: JSON.stringify(payload),
+          });
+          return;
+        }
+
+        if (scenario === "invalid-then-valid") {
+          stats.invalidThenValidAttempt += 1;
+          const isFirst = stats.invalidThenValidAttempt === 1;
+          const content = isFirst
+            ? scenarios.invalidThenValid.invalidFenced
+            : JSON.stringify(scenarios.invalidThenValid.valid);
+          sendChatCompletionJson(res, {
+            model: body.model,
+            content,
+          });
+          return;
+        }
+
+        if (scenario === "always-invalid") {
+          const list = scenarios.alwaysInvalid.responses;
+          const idx = Math.min(stats.alwaysInvalidAttempt, list.length - 1);
+          stats.alwaysInvalidAttempt += 1;
+          sendChatCompletionJson(res, {
+            model: body.model,
+            content: list[idx],
+          });
+          return;
+        }
+
+        if (scenario === "truncated") {
+          const text = scenarios.truncated.text;
+          if (isStream) {
+            const mid = Math.ceil(text.length / 2);
+            sendChatCompletionStream(req, res, {
+              model: body.model,
+              chunks: [text.slice(0, mid), text.slice(mid)],
+              finishReason: "length",
+              includeUsage,
+              onAbort: recordAbort,
+            });
+          } else {
+            sendChatCompletionJson(res, {
+              model: body.model,
+              content: text,
+              finishReason: "length",
+            });
+          }
+          return;
+        }
+
+        if (scenario === "no-usage") {
+          const text = scenarios.normal.defaultText;
+          if (isStream) {
+            sendChatCompletionStream(req, res, {
+              model: body.model,
+              chunks: [text],
+              includeUsage: false,
+              onAbort: recordAbort,
+            });
+          } else {
+            sendChatCompletionJson(res, {
+              model: body.model,
+              content: text,
+              usage: null,
+            });
+          }
+          return;
+        }
+
+        // Skenario default: normal
+        const structuredPayload = scenarios.normal.roles[role];
+        const wantsJson =
+          body.response_format?.type === "json_schema" ||
+          body.response_format?.type === "json_object" ||
+          structuredPayload !== undefined;
+        const content = wantsJson
+          ? JSON.stringify(structuredPayload ?? scenarios.normal.roles.router)
+          : scenarios.normal.defaultText;
+
+        if (isStream) {
+          const midpoint = Math.max(1, Math.ceil(content.length / 2));
+          sendChatCompletionStream(req, res, {
+            model: body.model,
+            chunks: [content.slice(0, midpoint), content.slice(midpoint)],
+            finishReason: "stop",
+            includeUsage,
+            onAbort: recordAbort,
+          });
+          return;
+        }
+
+        sendChatCompletionJson(res, {
+          model: body.model,
+          content,
+          finishReason: "stop",
+        });
+        return;
+      }
+
+      sendJson(res, 404, {
+        error: { message: `Endpoint tidak ditemukan: ${pathname}` },
+      });
+    } catch (error) {
+      if (!res.writableEnded) {
+        sendJson(res, 500, {
+          error: {
+            message:
+              error instanceof Error ? error.message : "Mock gateway internal error",
+          },
+        });
+      }
+    }
+  });
+
+  return {
+    server,
+    getStats: () => ({ ...stats, defaultScenario }),
+    resetStats,
+    setScenario(next) {
+      defaultScenario = next;
+    },
+    listen(port = 0, host = "127.0.0.1") {
+      return new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(port, host, () => {
+          const addr = server.address();
+          const actualPort =
+            addr && typeof addr === "object" ? addr.port : port;
+          resolve({
+            host,
+            port: actualPort,
+            baseUrl: `http://${host}:${actualPort}/v1`,
+          });
+        });
+      });
+    },
+    close() {
+      return new Promise((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      });
+    },
+  };
+}
+
+function parseCliArgs(argv) {
+  const args = {
+    host: process.env.MOCK_GATEWAY_HOST || "127.0.0.1",
+    port: Number(process.env.MOCK_GATEWAY_PORT || 4010),
+    scenario: process.env.MOCK_GATEWAY_SCENARIO || "normal",
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token === "--port" && argv[i + 1]) {
+      args.port = Number(argv[i + 1]);
+      i += 1;
+    } else if (token === "--host" && argv[i + 1]) {
+      args.host = argv[i + 1];
+      i += 1;
+    } else if (token === "--scenario" && argv[i + 1]) {
+      args.scenario = argv[i + 1];
+      i += 1;
+    }
+  }
+  return args;
+}
+
+const isMain =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isMain) {
+  const args = parseCliArgs(process.argv.slice(2));
+  const instance = createMockGatewayServer({ scenario: args.scenario });
+  instance
+    .listen(args.port, args.host)
+    .then((info) => {
+      process.stdout.write(
+        `${JSON.stringify({
+          level: "info",
+          time: new Date().toISOString(),
+          msg: "Mock gateway aktif",
+          baseUrl: info.baseUrl,
+          scenario: args.scenario,
+        })}\n`
+      );
+    })
+    .catch((error) => {
+      process.stderr.write(`Gagal menjalankan mock gateway: ${error.message}\n`);
+      process.exit(1);
+    });
+
+  const shutdown = () => {
+    instance.close().finally(() => process.exit(0));
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}

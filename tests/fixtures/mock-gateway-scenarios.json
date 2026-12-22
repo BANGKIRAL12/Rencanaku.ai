@@ -1,0 +1,111 @@
+{
+  "transcription": {
+    "text": "Halo dari gateway tiruan Rencanaku."
+  },
+  "normal": {
+    "defaultText": "Saya memahami ide aplikasi Anda. Skala proyek terlihat sedang dengan beberapa alur utama. Sebelum lanjut ke daftar fitur, apakah ada batasan integrasi khusus yang perlu diperhatikan?",
+    "roles": {
+      "router": {
+        "intent": "proceed",
+        "reason": "Pengguna menyetujui untuk melanjutkan ke tahap berikutnya."
+      },
+      "router_discuss": {
+        "intent": "discuss",
+        "reason": "Pengguna mengajukan pertanyaan teknis sebelum melanjutkan."
+      },
+      "fitur": {
+        "features": [
+          {
+            "name": "Autentikasi Pengguna",
+            "description": "Masuk dan keluar dengan sesi aman.",
+            "category": "Akses",
+            "tier": "MVP",
+            "effort": "S",
+            "source": "user"
+          },
+          {
+            "name": "Dasbor Ringkasan",
+            "description": "Menampilkan statistik utama proyek.",
+            "category": "Utama",
+            "tier": "MVP",
+            "effort": "S",
+            "source": "ai"
+          }
+        ]
+      },
+      "stack_wizard": {
+        "questions": [
+          {
+            "id": "q1",
+            "title": "Stack utama aplikasi?",
+            "options": [
+              { "value": "nextjs", "label": "Next.js", "recommended": true },
+              { "value": "remix", "label": "Remix" }
+            ],
+            "allowCustom": true
+          },
+          {
+            "id": "q2",
+            "title": "Database yang digunakan?",
+            "options": [
+              { "value": "sqlite", "label": "SQLite", "recommended": true },
+              { "value": "postgres", "label": "PostgreSQL" }
+            ],
+            "allowCustom": true
+          },
+          {
+            "id": "q3",
+            "title": "Strategi autentikasi?",
+            "options": [
+              { "value": "password", "label": "Password bersama", "recommended": true },
+              { "value": "oauth", "label": "OAuth" }
+            ],
+            "allowCustom": true
+          },
+          {
+            "id": "q4",
+            "title": "Bahasa pemrograman?",
+            "options": [
+              { "value": "ts", "label": "TypeScript", "recommended": true },
+              { "value": "js", "label": "JavaScript" }
+            ],
+            "allowCustom": true
+          }
+        ]
+      }
+    }
+  },
+  "truncated": {
+    "text": "Ini adalah bagian awal dokumen yang sengaja terpotong di tengah kalim",
+    "finishReason": "length"
+  },
+  "invalidThenValid": {
+    "invalidFenced": "Berikut hasil JSON:\n```json\n{\n  \"reason\": \"Satu field wajib (intent) sengaja dihilangkan\"\n}\n```",
+    "valid": {
+      "intent": "proceed",
+      "reason": "Hasil perbaikan otomatis valid."
+    }
+  },
+  "alwaysInvalid": {
+    "responses": [
+      "```json\n{ \"reason\": \"tanpa intent 1\" }\n```",
+      "Bukan objek JSON sama sekali pada percobaan kedua.",
+      "```json\n{ \"intent\": \"nilai_salah\", \"reason\": \"enum tidak valid\" }\n```"
+    ]
+  },
+  "slowStream": {
+    "chunks": [
+      "Bagian pertama. ",
+      "Bagian kedua. ",
+      "Bagian ketiga. ",
+      "Bagian keempat. ",
+      "Bagian kelima. ",
+      "Bagian keenam. "
+    ],
+    "intervalMs": 150
+  },
+  "timeout": {
+    "delayMs": 5000,
+    "text": "Respons terlambat"
+  }
+}

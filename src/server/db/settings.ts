@@ -512,3 +512,35 @@ export function updateSettings(
     gatewayChanged,
   };
 }
+
+/**
+ * Menyimpan hasil deteksi mode structured output gateway tanpa mengosongkan
+ * cache model atau menyentuh API key terenkripsi.
+ */
+export function updateGatewayStructuredOutput(
+  db: AppDatabase,
+  mode: StructuredOutputMode,
+  now: Date = new Date()
+): void {
+  const nowIso = now.toISOString();
+  db.transaction(
+    (tx) => {
+      const current = getStoredGatewaySettings(tx as unknown as AppDatabase);
+      if (current.structuredOutput === mode) {
+        return;
+      }
+      const next: StoredGatewaySettings = {
+        ...current,
+        structuredOutput: mode,
+      };
+      upsertRawSetting(
+        tx as unknown as AppDatabase,
+        SETTINGS_KEYS.gateway,
+        next,
+        nowIso
+      );
+    },
+    { behavior: "immediate" }
+  );
+}
+

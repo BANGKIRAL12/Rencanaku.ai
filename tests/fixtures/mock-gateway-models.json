@@ -1,0 +1,29 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "mock-gpt-4.1",
+      "object": "model",
+      "created": 1735689600,
+      "owned_by": "rencanaku-mock",
+      "architecture": {
+        "input_modalities": ["text", "image"]
+      }
+    },
+    {
+      "id": "mock-text-only",
+      "object": "model",
+      "created": 1735689600,
+      "owned_by": "rencanaku-mock",
+      "architecture": {
+        "input_modalities": ["text"]
+      }
+    },
+    {
+      "id": "whisper-1",
+      "object": "model",
+      "created": 1735689600,
+      "owned_by": "rencanaku-mock"
+    }
+  ]
+}
