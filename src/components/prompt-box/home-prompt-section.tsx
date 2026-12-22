@@ -10,6 +10,7 @@ import {
   ApiClientError,
   createProjectFromPrompt,
   deleteAttachment,
+  getSettings,
   listModels,
   updateSettings,
   uploadAttachment,
@@ -23,16 +24,29 @@ import {
 } from "@/lib/prompt-draft";
 import { STRINGS } from "@/lib/strings";
 import {
+  clampFrameCount,
+  countLogicalAttachmentSlots,
+  extractVideoFrames,
+  isVideoFile,
+  VideoFrameError,
+  type VideoFrameProgress,
+} from "@/lib/video-frames";
+import {
   ATTACHMENT_LIMITS,
   type ClientAttachmentItem,
 } from "@/types/attachments";
 import type { ModelRecord } from "@/types/models";
+import {
+  FrameExtractDialog,
+  type FrameExtractDialogPhase,
+} from "./frame-extract-dialog";
 import { PromptBox } from "./prompt-box";
 
 export interface HomePromptSectionProps {
   gatewayConfigured: boolean;
   initialModels: ModelRecord[];
   initialDefaultModelId: string | null;
+  initialFrameCount?: number;
 }
 
 const HOME_DRAFT_SCOPE = "home";
@@ -58,6 +72,7 @@ export function HomePromptSection({
   gatewayConfigured,
   initialModels,
   initialDefaultModelId,
+  initialFrameCount = ATTACHMENT_LIMITS.defaultFramesPerVideo,
 }: HomePromptSectionProps) {
   const router = useRouter();
   const { toast } = useToast();
@@ -82,6 +97,24 @@ export function HomePromptSection({
     new Map()
   );
 
+  const [videoDialogOpen, setVideoDialogOpen] = React.useState(false);
+  const [videoDialogKey, setVideoDialogKey] = React.useState(0);
+  const [videoFile, setVideoFile] = React.useState<File | null>(null);
+  const [videoDefaultFrameCount, setVideoDefaultFrameCount] = React.useState(
+    () => clampFrameCount(initialFrameCount)
+  );
+  const [videoPhase, setVideoPhase] =
+    React.useState<FrameExtractDialogPhase>("configure");
+  const videoPhaseRef = React.useRef<FrameExtractDialogPhase>("configure");
+  const updateVideoPhase = React.useCallback((next: FrameExtractDialogPhase) => {
+    videoPhaseRef.current = next;
+    setVideoPhase(next);
+  }, []);
+  const [videoProgress, setVideoProgress] =
+    React.useState<VideoFrameProgress | null>(null);
+  const [videoError, setVideoError] = React.useState<string | null>(null);
+  const videoAbortRef = React.useRef<AbortController | null>(null);
+
   const [submitting, setSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
 
@@ -95,6 +128,8 @@ export function HomePromptSection({
         controller.abort();
       }
       controllers.clear();
+      videoAbortRef.current?.abort();
+      videoAbortRef.current = null;
     };
   }, []);
 
@@ -232,6 +267,210 @@ export function HomePromptSection({
     }
   };
 
+  const handleVideoSelected = React.useCallback(
+    (file: File) => {
+      if (submitError) {
+        setSubmitError(null);
+      }
+
+      if (!modelSupportsImage) {
+        toast({
+          title: STRINGS.attachments.textOnlyError,
+          description: file.name,
+          variant: "warning",
+        });
+        return;
+      }
+
+      const activeSlots = countLogicalAttachmentSlots(attachments);
+      if (activeSlots >= ATTACHMENT_LIMITS.maxPerMessage) {
+        toast({
+          title: STRINGS.attachments.maxCountError(
+            ATTACHMENT_LIMITS.maxPerMessage
+          ),
+          variant: "warning",
+        });
+        return;
+      }
+
+      setVideoFile(file);
+      updateVideoPhase("configure");
+      setVideoProgress(null);
+      setVideoError(null);
+      setVideoDialogKey((prev) => prev + 1);
+      setVideoDialogOpen(true);
+
+      // Segarkan default jumlah frame dari Pengaturan agar perubahan berlaku tanpa reload (FR-08).
+      void getSettings()
+        .then((settings) => {
+          if (!mountedRef.current || videoPhaseRef.current !== "configure") {
+            return;
+          }
+          const latest = clampFrameCount(settings.general.frameCount);
+          setVideoDefaultFrameCount(latest);
+          setVideoDialogKey((prev) => prev + 1);
+        })
+        .catch(() => {
+          // Pertahankan nilai default terakhir bila gagal menyegarkan.
+        });
+    },
+    [attachments, modelSupportsImage, submitError, toast, updateVideoPhase]
+  );
+
+  const handleVideoDialogClose = React.useCallback(() => {
+    if (videoPhase === "processing" || videoPhase === "cancelling") {
+      return;
+    }
+    setVideoDialogOpen(false);
+    setVideoFile(null);
+    setVideoProgress(null);
+    setVideoError(null);
+    updateVideoPhase("configure");
+  }, [updateVideoPhase, videoPhase]);
+
+  const handleVideoExtractCancel = React.useCallback(() => {
+    const controller = videoAbortRef.current;
+    if (controller && !controller.signal.aborted) {
+      updateVideoPhase("cancelling");
+      controller.abort();
+    }
+  }, [updateVideoPhase]);
+
+  const handleVideoExtractConfirm = React.useCallback(
+    async (frameCount: number) => {
+      if (!videoFile || videoAbortRef.current) {
+        return;
+      }
+
+      const controller = new AbortController();
+      videoAbortRef.current = controller;
+      updateVideoPhase("processing");
+      setVideoProgress(null);
+      setVideoError(null);
+
+      const frameGroup = createLocalId();
+      const uploadedIds: string[] = [];
+      const uploadedItems: ClientAttachmentItem[] = [];
+
+      const cleanupUploadedFrames = async () => {
+        if (uploadedIds.length === 0) {
+          return;
+        }
+        await Promise.allSettled(
+          uploadedIds.map((id) => deleteAttachment(id))
+        );
+      };
+
+      try {
+        await extractVideoFrames({
+          file: videoFile,
+          count: frameCount,
+          signal: controller.signal,
+          onProgress: (progress) => {
+            if (!mountedRef.current || controller.signal.aborted) {
+              return;
+            }
+            setVideoProgress(progress);
+          },
+          onFrame: async (frame) => {
+            const response = await uploadAttachment({
+              file: frame.file,
+              modelId: selectedModelId,
+              frameGroup,
+              frameLabel: frame.label,
+              signal: controller.signal,
+            });
+            const uploaded = response.attachment;
+            uploadedIds.push(uploaded.id);
+            uploadedItems.push({
+              localId: createLocalId(),
+              id: uploaded.id,
+              kind: uploaded.kind,
+              filename: uploaded.filename,
+              sizeBytes: uploaded.size_bytes,
+              tokenEstimate: uploaded.token_estimate,
+              truncated: uploaded.truncated,
+              thumbUrl: uploaded.thumb_url,
+              frameGroup: uploaded.frame_group ?? frameGroup,
+              frameLabel: uploaded.frame_label ?? frame.label,
+              status: "ready",
+              error: null,
+            });
+          },
+        });
+
+        if (controller.signal.aborted) {
+          await cleanupUploadedFrames();
+          if (mountedRef.current) {
+            setVideoDialogOpen(false);
+            setVideoFile(null);
+            setVideoProgress(null);
+            updateVideoPhase("configure");
+            toast({
+              title: STRINGS.videoFrames.cancelledToast,
+              variant: "info",
+            });
+          }
+          return;
+        }
+
+        if (mountedRef.current) {
+          setAttachments((prev) => [...prev, ...uploadedItems]);
+          setVideoDialogOpen(false);
+          setVideoFile(null);
+          setVideoProgress(null);
+          updateVideoPhase("configure");
+          toast({
+            title: STRINGS.videoFrames.successToast(uploadedItems.length),
+            variant: "success",
+          });
+        }
+      } catch (error) {
+        const wasAborted =
+          controller.signal.aborted ||
+          (error instanceof VideoFrameError && error.code === "ABORTED");
+
+        await cleanupUploadedFrames();
+
+        if (!mountedRef.current) {
+          return;
+        }
+
+        if (wasAborted) {
+          setVideoDialogOpen(false);
+          setVideoFile(null);
+          setVideoProgress(null);
+          setVideoError(null);
+          updateVideoPhase("configure");
+          toast({
+            title: STRINGS.videoFrames.cancelledToast,
+            variant: "info",
+          });
+          return;
+        }
+
+        if (error instanceof ApiClientError && error.status === 401) {
+          setVideoDialogOpen(false);
+          router.push("/login");
+          return;
+        }
+
+        const message =
+          error instanceof VideoFrameError || error instanceof ApiClientError
+            ? error.message
+            : STRINGS.videoFrames.unsupportedCodecError;
+
+        setVideoError(message);
+        updateVideoPhase("error");
+      } finally {
+        if (videoAbortRef.current === controller) {
+          videoAbortRef.current = null;
+        }
+      }
+    },
+    [router, selectedModelId, toast, updateVideoPhase, videoFile]
+  );
+
   const handleFilesSelected = React.useCallback(
     (files: File[]) => {
       if (files.length === 0) {
@@ -241,9 +480,18 @@ export function HomePromptSection({
         setSubmitError(null);
       }
 
-      const activeCount = attachments.filter(
-        (item) => item.status !== "error"
-      ).length;
+      const videoFiles = files.filter((file) => isVideoFile(file));
+      const nonVideoFiles = files.filter((file) => !isVideoFile(file));
+
+      if (videoFiles[0]) {
+        handleVideoSelected(videoFiles[0]);
+      }
+
+      if (nonVideoFiles.length === 0) {
+        return;
+      }
+
+      const activeCount = countLogicalAttachmentSlots(attachments);
       const remainingSlots = ATTACHMENT_LIMITS.maxPerMessage - activeCount;
 
       if (remainingSlots <= 0) {
@@ -256,8 +504,8 @@ export function HomePromptSection({
         return;
       }
 
-      const selectedFiles = files.slice(0, remainingSlots);
-      if (files.length > remainingSlots) {
+      const selectedFiles = nonVideoFiles.slice(0, remainingSlots);
+      if (nonVideoFiles.length > remainingSlots) {
         toast({
           title: STRINGS.attachments.maxCountError(
             ATTACHMENT_LIMITS.maxPerMessage
@@ -359,7 +607,15 @@ export function HomePromptSection({
           });
       }
     },
-    [attachments, modelSupportsImage, router, selectedModelId, submitError, toast]
+    [
+      attachments,
+      handleVideoSelected,
+      modelSupportsImage,
+      router,
+      selectedModelId,
+      submitError,
+      toast,
+    ]
   );
 
   const handleRemoveAttachment = React.useCallback(
@@ -391,6 +647,61 @@ export function HomePromptSection({
               error instanceof ApiClientError ? error.message : undefined,
             variant: "error",
           });
+        });
+      }
+    },
+    [attachments, router, submitError, toast]
+  );
+
+  const handleRemoveFrameGroup = React.useCallback(
+    (frameGroup: string) => {
+      const targets = attachments.filter(
+        (item) => item.frameGroup === frameGroup
+      );
+      if (targets.length === 0) {
+        return;
+      }
+
+      for (const target of targets) {
+        const controller = uploadControllersRef.current.get(target.localId);
+        if (controller) {
+          controller.abort();
+          uploadControllersRef.current.delete(target.localId);
+        }
+      }
+
+      setAttachments((prev) =>
+        prev.filter((item) => item.frameGroup !== frameGroup)
+      );
+      if (submitError) {
+        setSubmitError(null);
+      }
+
+      const uploadedIds = targets
+        .map((item) => item.id)
+        .filter((id): id is string => id !== null);
+
+      if (uploadedIds.length > 0) {
+        void Promise.allSettled(
+          uploadedIds.map((id) => deleteAttachment(id))
+        ).then((results) => {
+          if (!mountedRef.current) {
+            return;
+          }
+          const failed = results.find((res) => res.status === "rejected");
+          if (failed && failed.status === "rejected") {
+            const error: unknown = failed.reason;
+            if (error instanceof ApiClientError && error.status === 401) {
+              router.push("/login");
+              return;
+            }
+            toast({
+              title: STRINGS.attachments.deleteError,
+              description:
+                error instanceof ApiClientError ? error.message : undefined,
+              variant: "error",
+            });
+          }
         });
       }
     },
@@ -493,12 +804,29 @@ export function HomePromptSection({
         }}
         attachments={attachments}
         onFilesSelected={handleFilesSelected}
+        onVideoSelected={handleVideoSelected}
         onRemoveAttachment={handleRemoveAttachment}
+        onRemoveFrameGroup={handleRemoveFrameGroup}
         gatewayConfigured={gatewayConfigured}
         submitting={submitting}
         error={submitError}
         variant="home"
         autoFocus={gatewayConfigured}
+      />
+
+      <FrameExtractDialog
+        key={`${videoDialogKey}-${videoDefaultFrameCount}`}
+        open={videoDialogOpen}
+        file={videoFile}
+        defaultFrameCount={videoDefaultFrameCount}
+        phase={videoPhase}
+        progress={videoProgress}
+        errorMessage={videoError}
+        onConfirm={(count) => {
+          void handleVideoExtractConfirm(count);
+        }}
+        onCancel={handleVideoExtractCancel}
+        onClose={handleVideoDialogClose}
       />
     </div>
   );

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { logger } from "@/lib/logger";
 import {
   deriveProjectTitleFromPrompt,
-  MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_ATTACHMENT_IDS_PER_MESSAGE,
   normalizeProjectStage,
   PROJECT_TITLE_MAX_LENGTH,
   PROJECT_TITLE_MIN_LENGTH,
@@ -66,8 +66,8 @@ export const createProjectFromPromptSchema = z
           .max(128, "ID lampiran terlalu panjang.")
       )
       .max(
-        MAX_ATTACHMENTS_PER_MESSAGE,
-        `Maksimal ${MAX_ATTACHMENTS_PER_MESSAGE} lampiran per pesan.`
+        MAX_ATTACHMENT_IDS_PER_MESSAGE,
+        `Terlalu banyak ID lampiran dalam satu pesan (maksimal ${MAX_ATTACHMENT_IDS_PER_MESSAGE}).`
       )
       .default([]),
     modelId: z

@@ -9,6 +9,7 @@ import {
   ATTACHMENT_LIMITS,
   DOCUMENT_FILE_ACCEPT,
   IMAGE_FILE_ACCEPT,
+  VIDEO_FILE_ACCEPT,
 } from "@/types/attachments";
 
 export interface AttachMenuProps {
@@ -17,6 +18,7 @@ export interface AttachMenuProps {
   attachmentCount?: number;
   maxAttachments?: number;
   onFilesSelected?: (files: File[]) => void;
+  onVideoSelected?: (file: File) => void;
   className?: string;
 }
 
@@ -56,6 +58,7 @@ export function AttachMenu({
   attachmentCount = 0,
   maxAttachments = ATTACHMENT_LIMITS.maxPerMessage,
   onFilesSelected,
+  onVideoSelected,
   className,
 }: AttachMenuProps) {
   const [open, setOpen] = React.useState(false);
@@ -63,12 +66,20 @@ export function AttachMenu({
   const itemRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
   const imageInputRef = React.useRef<HTMLInputElement | null>(null);
   const docInputRef = React.useRef<HTMLInputElement | null>(null);
+  const videoInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const atLimit = attachmentCount >= maxAttachments;
 
   const getItemState = (
     id: AttachItemDef["id"]
   ): { isDisabled: boolean; tooltip: string | null } => {
+    if (atLimit) {
+      return {
+        isDisabled: true,
+        tooltip: STRINGS.attachMenu.limitReachedTooltip(maxAttachments),
+      };
+    }
+
     if (id === "video") {
       if (!modelSupportsImage) {
         return {
@@ -76,17 +87,13 @@ export function AttachMenu({
           tooltip: STRINGS.attachMenu.textOnlyTooltip,
         };
       }
-      return {
-        isDisabled: true,
-        tooltip: STRINGS.attachMenu.videoComingSoonTooltip,
-      };
-    }
-
-    if (atLimit) {
-      return {
-        isDisabled: true,
-        tooltip: STRINGS.attachMenu.limitReachedTooltip(maxAttachments),
-      };
+      if (!onVideoSelected) {
+        return {
+          isDisabled: true,
+          tooltip: STRINGS.attachMenu.comingSoonTooltip,
+        };
+      }
+      return { isDisabled: false, tooltip: null };
     }
 
     if (id === "image" && !modelSupportsImage) {
@@ -116,6 +123,16 @@ export function AttachMenu({
     event.target.value = "";
   };
 
+  const handleVideoInputChange = (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    if (file && onVideoSelected) {
+      onVideoSelected(file);
+    }
+    event.target.value = "";
+  };
+
   const handleItemClick = (item: AttachItemDef, isDisabled: boolean) => {
     if (isDisabled) {
       return;
@@ -125,6 +142,8 @@ export function AttachMenu({
       imageInputRef.current?.click();
     } else if (item.id === "document") {
       docInputRef.current?.click();
+    } else if (item.id === "video") {
+      videoInputRef.current?.click();
     }
   };
 
@@ -170,6 +189,15 @@ export function AttachMenu({
         aria-hidden="true"
         className="hidden"
         onChange={handleFileInputChange}
+      />
+      <input
+        ref={videoInputRef}
+        type="file"
+        accept={VIDEO_FILE_ACCEPT}
+        tabIndex={-1}
+        aria-hidden="true"
+        className="hidden"
+        onChange={handleVideoInputChange}
       />
 
       <RadixPopover.Root open={open} onOpenChange={setOpen}>

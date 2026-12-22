@@ -4,6 +4,15 @@ export {
   type AttachmentChipProps,
 } from "./attachment-chip";
 export {
+  FrameExtractDialog,
+  type FrameExtractDialogPhase,
+  type FrameExtractDialogProps,
+} from "./frame-extract-dialog";
+export {
+  FrameGroupChip,
+  type FrameGroupChipProps,
+} from "./frame-group-chip";
+export {
   HomePromptSection,
   type HomePromptSectionProps,
 } from "./home-prompt-section";

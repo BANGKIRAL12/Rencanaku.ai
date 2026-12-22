@@ -85,7 +85,6 @@ export const STRINGS = {
     document: "Dokumen (md, txt, html, pdf, json, csv)",
     video: "Rekaman layar",
     textOnlyTooltip: "Model ini hanya mendukung teks",
-    videoComingSoonTooltip: "Rekaman layar akan aktif pada langkah berikutnya.",
     limitReachedTooltip: (max: number) =>
       `Maksimal ${max} lampiran per pesan.`,
     comingSoonTooltip: "Lampiran akan aktif pada langkah berikutnya.",
@@ -102,6 +101,45 @@ export const STRINGS = {
     textOnlyError: "Model ini hanya mendukung teks",
     uploadError: "Gagal mengunggah lampiran.",
     deleteError: "Gagal menghapus lampiran.",
+  },
+  videoFrames: {
+    dialogTitle: "Ekstrak frame rekaman layar",
+    dialogDescription: (filename: string) =>
+      `Video "${filename}" akan diproses di browser. Hanya frame gambar yang diunggah; video asli tidak dikirim atau disimpan.`,
+    frameCountLabel: "Jumlah frame",
+    frameCountHint:
+      "Pilih antara 4 sampai 24 frame berjarak merata (default dari Pengaturan).",
+    frameCountRangeError: "Jumlah frame harus antara 4 dan 24.",
+    frameSpecHint: "JPEG kualitas 0,8 · sisi terpanjang maks 1280px",
+    startButton: "Ekstrak frame",
+    cancelButton: "Batal",
+    extractingTitle: "Memproses rekaman layar",
+    extractingProgress: (current: number, total: number, label: string) =>
+      `Frame ${current} dari ${total} · ${label}`,
+    uploadingProgress: (current: number, total: number, label: string) =>
+      `Mengunggah ${current} dari ${total} · ${label}`,
+    cleaningUp: "Membatalkan dan membersihkan frame...",
+    unsupportedCodecError:
+      "Format video tidak didukung browser, gunakan MP4 (H.264) atau WebM",
+    invalidDurationError:
+      "Durasi video tidak dapat dibaca. Gunakan MP4 (H.264) atau WebM.",
+    canvasError: "Gagal mengambil gambar frame dari video di browser.",
+    unsupportedFileTypeError:
+      "Tipe berkas video tidak didukung. Gunakan MP4, WebM, atau MOV.",
+    cancelledToast: "Ekstraksi rekaman layar dibatalkan.",
+    successToast: (count: number) => `${count} frame berhasil ditambahkan.`,
+    errorTitle: "Gagal mengekstrak video",
+    groupChipTitle: (count: number) => `Rekaman layar (${count} frame)`,
+    groupListLabel: (count: number) => `Daftar ${count} frame rekaman layar`,
+    groupToggleAria: (count: number, expanded: boolean) =>
+      expanded
+        ? `Tutup daftar ${count} frame`
+        : `Lihat daftar ${count} frame`,
+    groupRemoveAria: (count: number) => `Hapus grup ${count} frame`,
+    frameLabel: (index: number, total: number, timestamp: string) =>
+      `frame ${index}/${total} (${timestamp})`,
+    removeFrameAria: (label: string) => `Hapus ${label}`,
+    videoCountLabel: (count: number) => `${count} frame`,
   },
   modelCombobox: {
     triggerAria: "Pilih model AI",

@@ -17,6 +17,7 @@ export const PROJECT_TITLE_MAX_LENGTH = 120;
 export const PROJECT_TITLE_AUTO_MAX_LENGTH = 40;
 export const PROMPT_MAX_LENGTH = 20000;
 export const MAX_ATTACHMENTS_PER_MESSAGE = 10;
+export const MAX_ATTACHMENT_IDS_PER_MESSAGE = 240;
 
 export interface CreateProjectFromPromptInput {
   text: string;

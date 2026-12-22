@@ -8,6 +8,11 @@ export const ATTACHMENT_LIMITS = {
   maxExtractedChars: 200_000,
   maxFilenameLength: 255,
   maxMultipartOverheadBytes: 5 * 1024 * 1024,
+  minFramesPerVideo: 4,
+  maxFramesPerVideo: 24,
+  defaultFramesPerVideo: 12,
+  maxFrameDimension: 1280,
+  frameJpegQuality: 0.8,
 } as const;
 
 export const ALLOWED_IMAGE_EXTENSIONS = [
@@ -23,6 +28,14 @@ export const ALLOWED_IMAGE_MIMES = [
   "image/jpeg",
   "image/webp",
   "image/gif",
+] as const;
+
+export const ALLOWED_VIDEO_EXTENSIONS = [".mp4", ".webm", ".mov"] as const;
+
+export const ALLOWED_VIDEO_MIMES = [
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
 ] as const;
 
 export const ALLOWED_DOCUMENT_EXTENSIONS = [
@@ -79,6 +92,8 @@ export interface ClientAttachmentItem {
   tokenEstimate: number;
   truncated: boolean;
   thumbUrl: string | null;
+  frameGroup?: string | null;
+  frameLabel?: string | null;
   status: ClientAttachmentStatus;
   error: string | null;
 }
@@ -86,3 +101,5 @@ export interface ClientAttachmentItem {
 export const IMAGE_FILE_ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
 export const DOCUMENT_FILE_ACCEPT =
   ".md,.markdown,.txt,.html,.htm,.pdf,.json,.csv,text/markdown,text/plain,text/html,application/pdf,application/json,text/csv";
+export const VIDEO_FILE_ACCEPT =
+  ".mp4,.webm,.mov,video/mp4,video/webm,video/quicktime";

@@ -2,7 +2,11 @@ import { HomePromptSection } from "@/components/prompt-box/home-prompt-section";
 import { AppShell } from "@/components/sidebar/app-shell";
 import { getDb } from "@/server/db/client";
 import { listModels } from "@/server/db/models";
-import { getDefaultModelId, getGatewayConfig } from "@/server/db/settings";
+import {
+  getDefaultModelId,
+  getGatewayConfig,
+  getGeneralSettings,
+} from "@/server/db/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +16,7 @@ export default function HomePage() {
   const gatewayConfigured = Boolean(gateway.baseUrl);
   const initialModels = gatewayConfigured ? listModels(db) : [];
   const initialDefaultModelId = getDefaultModelId(db);
+  const initialFrameCount = getGeneralSettings(db).frameCount;
 
   return (
     <AppShell>
@@ -20,6 +25,7 @@ export default function HomePage() {
           gatewayConfigured={gatewayConfigured}
           initialModels={initialModels}
           initialDefaultModelId={initialDefaultModelId}
+          initialFrameCount={initialFrameCount}
         />
       </main>
     </AppShell>

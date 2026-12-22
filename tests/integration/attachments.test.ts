@@ -71,6 +71,8 @@ function makeUploadRequest(
     cookie?: string;
     origin?: string;
     modelId?: string;
+    frameGroup?: string;
+    frameLabel?: string;
   } = {}
 ): Request {
   const url = "http://127.0.0.1:3000/api/attachments";
@@ -79,6 +81,12 @@ function makeUploadRequest(
   formData.append("file", file);
   if (options.modelId) {
     formData.append("modelId", options.modelId);
+  }
+  if (options.frameGroup) {
+    formData.append("frameGroup", options.frameGroup);
+  }
+  if (options.frameLabel) {
+    formData.append("frameLabel", options.frameLabel);
   }
 
   const headers = new Headers();
@@ -604,5 +612,144 @@ describe("integrasi lampiran, ekstraksi, kompresi, dan pemindahan draf", () => {
       project: { title: string };
     };
     expect(created.project.title).toBe("ide-aplikasi.md");
+  });
+
+  it("menerima 12 frame rekaman layar sebagai satu grup lampiran gambar bertanda waktu", async () => {
+    const frameGroup = "video-group-12";
+    const jpegBuffer = await sharp({
+      create: {
+        width: 1280,
+        height: 720,
+        channels: 3,
+        background: { r: 24, g: 24, b: 24 },
+      },
+    })
+      .jpeg({ quality: 80 })
+      .toBuffer();
+
+    const uploadedIds: string[] = [];
+    for (let i = 1; i <= 12; i += 1) {
+      const secs = (i - 1) * 10 + 5;
+      const mm = String(Math.floor(secs / 60)).padStart(2, "0");
+      const ss = String(secs % 60).padStart(2, "0");
+      const label = `frame ${i}/12 (${mm}:${ss})`;
+      const frameFile = new File(
+        [new Uint8Array(jpegBuffer)],
+        `demo-frame-${String(i).padStart(2, "0")}.jpg`,
+        { type: "image/jpeg" }
+      );
+
+      const res = await attachmentUploadPost(
+        makeUploadRequest(frameFile, {
+          cookie: sessionCookie,
+          modelId: "vision-model",
+          frameGroup,
+          frameLabel: label,
+        })
+      );
+      expect(res.status).toBe(201);
+      const { attachment } = (await res.json()) as {
+        attachment: AttachmentSummary;
+      };
+      expect(attachment.kind).toBe("frame");
+      expect(attachment.frame_group).toBe(frameGroup);
+      expect(attachment.frame_label).toBe(label);
+      expect(attachment.mime).toBe("image/webp");
+      expect(attachment.thumb_url).toBe(`/api/attachments/${attachment.id}?thumb=1`);
+      uploadedIds.push(attachment.id);
+    }
+
+    // Tolak pengiriman grup frame ke model teks saja
+    const blockedRes = await projectCreatePost(
+      makeJsonRequest("http://127.0.0.1:3000/api/projects", {
+        method: "POST",
+        cookie: sessionCookie,
+        body: {
+          text: "Analisis rekaman ini",
+          attachmentIds: uploadedIds,
+          modelId: "text-model",
+        },
+      })
+    );
+    expect(blockedRes.status).toBe(422);
+
+    // Terima seluruh 12 frame pada model vision sebagai satu grup logis
+    const projectRes = await projectCreatePost(
+      makeJsonRequest("http://127.0.0.1:3000/api/projects", {
+        method: "POST",
+        cookie: sessionCookie,
+        body: {
+          text: "Analisis rekaman ini",
+          attachmentIds: uploadedIds,
+          modelId: "vision-model",
+        },
+      })
+    );
+    expect(projectRes.status).toBe(201);
+    const { projectId } = (await projectRes.json()) as { projectId: string };
+
+    const storedRows = getDb()
+      .select()
+      .from(attachments)
+      .where(eq(attachments.project_id, projectId))
+      .all();
+    expect(storedRows).toHaveLength(12);
+    expect(storedRows.every((row) => row.kind === "frame")).toBe(true);
+    expect(storedRows.every((row) => row.frame_group === frameGroup)).toBe(true);
+    expect(
+      storedRows.some((row) => row.frame_label === "frame 1/12 (00:05)")
+    ).toBe(true);
+    expect(
+      storedRows.some((row) => row.frame_label === "frame 12/12 (01:55)")
+    ).toBe(true);
+  });
+
+  it("menolak grup frame lebih dari 24 item saat membuat proyek", async () => {
+    const frameGroup = "video-group-over";
+    const jpegBuffer = await sharp({
+      create: {
+        width: 64,
+        height: 64,
+        channels: 3,
+        background: { r: 10, g: 10, b: 10 },
+      },
+    })
+      .jpeg({ quality: 80 })
+      .toBuffer();
+
+    const uploadedIds: string[] = [];
+    for (let i = 1; i <= 25; i += 1) {
+      const frameFile = new File(
+        [new Uint8Array(jpegBuffer)],
+        `over-frame-${String(i).padStart(2, "0")}.jpg`,
+        { type: "image/jpeg" }
+      );
+      const res = await attachmentUploadPost(
+        makeUploadRequest(frameFile, {
+          cookie: sessionCookie,
+          modelId: "vision-model",
+          frameGroup,
+          frameLabel: `frame ${i}/25 (00:01)`,
+        })
+      );
+      expect(res.status).toBe(201);
+      const { attachment } = (await res.json()) as {
+        attachment: AttachmentSummary;
+      };
+      uploadedIds.push(attachment.id);
+    }
+
+    const res = await projectCreatePost(
+      makeJsonRequest("http://127.0.0.1:3000/api/projects", {
+        method: "POST",
+        cookie: sessionCookie,
+        body: {
+          text: "Terlalu banyak frame",
+          attachmentIds: uploadedIds,
+          modelId: "vision-model",
+        },
+      })
+    );
+    expect(res.status).toBe(422);
   });
 });

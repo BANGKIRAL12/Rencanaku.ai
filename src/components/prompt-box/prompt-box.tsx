@@ -10,8 +10,10 @@ import {
 } from "@/types/attachments";
 import type { ModelRecord } from "@/types/models";
 import { PROMPT_MAX_LENGTH } from "@/types/project";
+import { countLogicalAttachmentSlots } from "@/lib/video-frames";
 import { AttachMenu } from "./attach-menu";
 import { AttachmentChip } from "./attachment-chip";
+import { FrameGroupChip } from "./frame-group-chip";
 import { MicButton } from "./mic-button";
 import { ModelCombobox } from "./model-combobox";
 
@@ -29,7 +31,9 @@ export interface PromptBoxProps {
   onRetryModels?: () => void;
   attachments?: ClientAttachmentItem[];
   onFilesSelected?: (files: File[]) => void;
+  onVideoSelected?: (file: File) => void;
   onRemoveAttachment?: (localId: string) => void;
+  onRemoveFrameGroup?: (frameGroup: string) => void;
   gatewayConfigured?: boolean;
   submitting?: boolean;
   error?: string | null;
@@ -37,6 +41,37 @@ export interface PromptBoxProps {
   variant?: PromptBoxVariant;
   autoFocus?: boolean;
   className?: string;
+}
+
+type AttachmentDisplayEntry =
+  | { type: "single"; item: ClientAttachmentItem }
+  | { type: "group"; frameGroup: string; items: ClientAttachmentItem[] };
+
+function groupAttachmentsForDisplay(
+  attachments: ReadonlyArray<ClientAttachmentItem>
+): AttachmentDisplayEntry[] {
+  const entries: AttachmentDisplayEntry[] = [];
+  const groupIndex = new Map<string, number>();
+
+  for (const item of attachments) {
+    const group = item.frameGroup?.trim();
+    if (group) {
+      const existingIdx = groupIndex.get(group);
+      if (existingIdx !== undefined) {
+        const entry = entries[existingIdx];
+        if (entry && entry.type === "group") {
+          entry.items.push(item);
+        }
+      } else {
+        groupIndex.set(group, entries.length);
+        entries.push({ type: "group", frameGroup: group, items: [item] });
+      }
+    } else {
+      entries.push({ type: "single", item });
+    }
+  }
+
+  return entries;
 }
 
 const CHAR_COUNTER_THRESHOLD = 18000;
@@ -53,7 +88,9 @@ export function PromptBox({
   onRetryModels,
   attachments = [],
   onFilesSelected,
+  onVideoSelected,
   onRemoveAttachment,
+  onRemoveFrameGroup,
   gatewayConfigured = true,
   submitting = false,
   error = null,
@@ -105,9 +142,14 @@ export function PromptBox({
     (item) => item.kind === "image" || item.kind === "frame"
   );
   const isImageBlockedByModel = hasReadyImage && !modelSupportsImage;
-  const activeAttachmentCount = attachments.filter(
-    (item) => item.status !== "error"
-  ).length;
+  const activeAttachmentCount = React.useMemo(
+    () => countLogicalAttachmentSlots(attachments),
+    [attachments]
+  );
+  const displayEntries = React.useMemo(
+    () => groupAttachmentsForDisplay(attachments),
+    [attachments]
+  );
 
   const charCount = value.length;
   const exceedsMaxLength = charCount > PROMPT_MAX_LENGTH;
@@ -251,13 +293,46 @@ export function PromptBox({
           </div>
         ) : null}
 
-        {attachments.length > 0 ? (
+        {displayEntries.length > 0 ? (
           <div
             role="list"
             aria-label={STRINGS.attachments.listLabel}
             className="flex gap-2 overflow-x-auto px-3 pt-3"
           >
-            {attachments.map((item) => {
+            {displayEntries.map((entry) => {
+              if (entry.type === "group") {
+                const hasReadyGroupFrame = entry.items.some(
+                  (item) => item.status === "ready"
+                );
+                return (
+                  <div key={`group-${entry.frameGroup}`} role="listitem">
+                    <FrameGroupChip
+                      frameGroup={entry.frameGroup}
+                      frames={entry.items}
+                      onRemoveGroup={(group) => {
+                        if (onRemoveFrameGroup) {
+                          onRemoveFrameGroup(group);
+                        } else {
+                          for (const item of entry.items) {
+                            onRemoveAttachment?.(item.localId);
+                          }
+                        }
+                      }}
+                      onRemoveFrame={
+                        onRemoveAttachment
+                          ? (id) => onRemoveAttachment(id)
+                          : undefined
+                      }
+                      unsupportedByModel={
+                        hasReadyGroupFrame && !modelSupportsImage
+                      }
+                      disabled={submitting}
+                    />
+                  </div>
+                );
+              }
+
+              const item = entry.item;
               const isItemImage =
                 item.kind === "image" || item.kind === "frame";
               return (
@@ -309,6 +384,7 @@ export function PromptBox({
               attachmentCount={activeAttachmentCount}
               maxAttachments={ATTACHMENT_LIMITS.maxPerMessage}
               onFilesSelected={onFilesSelected}
+              onVideoSelected={onVideoSelected}
             />
             <ModelCombobox
               models={models}

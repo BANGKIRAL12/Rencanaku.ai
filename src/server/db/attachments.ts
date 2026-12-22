@@ -15,9 +15,10 @@ import {
 } from "@/server/files/storage";
 import { AttachmentProcessError } from "@/server/files/errors";
 import type { ProcessedUploadResult } from "@/server/files/process";
-import type {
-  AttachmentKind,
-  AttachmentSummary,
+import {
+  ATTACHMENT_LIMITS,
+  type AttachmentKind,
+  type AttachmentSummary,
 } from "@/types/attachments";
 import type { AppDatabase } from "./client";
 import { attachments } from "./schema";
@@ -219,6 +220,37 @@ export function validateDraftAttachmentsForMessage(
         422
       );
     }
+  }
+
+  const groupCounts = new Map<string, number>();
+  let logicalSlots = 0;
+
+  for (const row of rows) {
+    const group = row.frame_group?.trim();
+    if (group) {
+      const nextCount = (groupCounts.get(group) ?? 0) + 1;
+      if (nextCount > ATTACHMENT_LIMITS.maxFramesPerVideo) {
+        throw new AttachmentProcessError(
+          "VALIDATION",
+          `Maksimal ${ATTACHMENT_LIMITS.maxFramesPerVideo} frame per rekaman layar.`,
+          422
+        );
+      }
+      if (nextCount === 1) {
+        logicalSlots += 1;
+      }
+      groupCounts.set(group, nextCount);
+    } else {
+      logicalSlots += 1;
+    }
+  }
+
+  if (logicalSlots > ATTACHMENT_LIMITS.maxPerMessage) {
+    throw new AttachmentProcessError(
+      "VALIDATION",
+      `Maksimal ${ATTACHMENT_LIMITS.maxPerMessage} lampiran per pesan.`,
+      422
+    );
   }
 
   const hasImage = rows.some(
