@@ -6,23 +6,34 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { STRINGS } from "@/lib/strings";
 import { cn } from "@/lib/utils";
-import type { ChatMessageAttachment } from "@/types/project";
+import type { ChatMessageAttachment, ProjectStage } from "@/types/project";
 import { MessageView } from "./message-view";
 
 export interface ThreadMessageItem {
   id: string;
   role: "user" | "assistant";
   content: string;
+  kind?: "text" | "card";
+  stageAnchor?: ProjectStage | null;
   isStreaming?: boolean;
   interrupted?: boolean;
   error?: { code: string; message: string } | null;
   attachments?: ChatMessageAttachment[];
 }
 
+export interface StageScrollRequest {
+  stage: ProjectStage;
+  nonce: number;
+}
+
 export interface ChatThreadProps {
   messages: ThreadMessageItem[];
   isStreaming: boolean;
   liveAnnouncement: string;
+  showProceedButton?: boolean;
+  proceedLoading?: boolean;
+  onProceedToFeatures?: () => void;
+  scrollRequest?: StageScrollRequest | null;
   onRetry?: () => void;
   className?: string;
 }
@@ -33,6 +44,10 @@ export function ChatThread({
   messages,
   isStreaming,
   liveAnnouncement,
+  showProceedButton = false,
+  proceedLoading = false,
+  onProceedToFeatures,
+  scrollRequest = null,
   onRetry,
   className,
 }: ChatThreadProps) {
@@ -79,10 +94,46 @@ export function ChatThread({
     el.scrollTop = el.scrollHeight;
   }, [scrollDependency]);
 
+  React.useEffect(() => {
+    if (!scrollRequest) {
+      return;
+    }
+    const container = scrollContainerRef.current;
+    if (!container) {
+      return;
+    }
+    const target = container.querySelector<HTMLElement>(
+      `[data-stage-anchor="${scrollRequest.stage}"]`
+    );
+    if (!target) {
+      return;
+    }
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    autoScrollEnabledRef.current = false;
+    target.scrollIntoView({
+      behavior: reducedMotion ? "auto" : "smooth",
+      block: "start",
+    });
+  }, [scrollRequest]);
+
   let lastAssistantIndex = -1;
+  let lastAssistantTextIndex = -1;
   for (let i = messages.length - 1; i >= 0; i -= 1) {
-    if (messages[i]?.role === "assistant") {
+    const candidate = messages[i];
+    if (!candidate || candidate.role !== "assistant") {
+      continue;
+    }
+    if (lastAssistantIndex === -1) {
       lastAssistantIndex = i;
+    }
+    const isTextMessage = candidate.kind !== "card" && !candidate.error;
+    if (lastAssistantTextIndex === -1 && isTextMessage) {
+      lastAssistantTextIndex = i;
+    }
+    if (lastAssistantIndex !== -1 && lastAssistantTextIndex !== -1) {
       break;
     }
   }
@@ -107,6 +158,7 @@ export function ChatThread({
           ) : (
             messages.map((item, index) => {
               const isLastAssistant = index === lastAssistantIndex;
+              const isLastAssistantText = index === lastAssistantTextIndex;
               return (
                 <MessageView
                   key={item.id}
@@ -116,6 +168,12 @@ export function ChatThread({
                   interrupted={item.interrupted}
                   isLastAssistant={isLastAssistant && !isStreaming}
                   canRetry={!isStreaming}
+                  stageAnchor={item.stageAnchor}
+                  showProceedButton={
+                    showProceedButton && isLastAssistantText && !isStreaming
+                  }
+                  proceedLoading={proceedLoading}
+                  onProceedToFeatures={onProceedToFeatures}
                   error={item.error}
                   attachments={item.attachments}
                   onRetry={onRetry}

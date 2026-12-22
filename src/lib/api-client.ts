@@ -1,9 +1,11 @@
+import type { ProjectActionPayload } from "@/types/actions";
 import type { AttachmentResponse } from "@/types/attachments";
 import type {
   ProjectDetailResponse,
   ProjectRecord,
   ProjectSummary,
 } from "@/types/project";
+import { parseSseBuffer } from "./chat-transport";
 import type {
   ModelsListResponse,
   UpdateModelInput,
@@ -214,6 +216,95 @@ export async function cancelProjectRun(id: string): Promise<void> {
       method: "POST",
     }
   );
+}
+
+export interface RunProjectActionResult {
+  messageId?: string;
+}
+
+export async function runProjectAction(
+  projectId: string,
+  payload: ProjectActionPayload,
+  options?: { signal?: AbortSignal }
+): Promise<RunProjectActionResult> {
+  const response = await fetch(
+    `/api/projects/${encodeURIComponent(projectId)}/actions`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      cache: "no-store",
+      body: JSON.stringify(payload),
+      signal: options?.signal,
+    }
+  );
+
+  if (!response.ok) {
+    const errorPayload = await parseErrorResponse(response);
+    throw new ApiClientError(response.status, errorPayload);
+  }
+
+  if (!response.body) {
+    return {};
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let messageId: string | undefined;
+
+  const processEvents = (events: Array<{ event: string; data: string }>) => {
+    for (const ev of events) {
+      let parsed: Record<string, unknown> = {};
+      try {
+        const raw: unknown = JSON.parse(ev.data);
+        if (raw && typeof raw === "object") {
+          parsed = raw as Record<string, unknown>;
+        }
+      } catch {
+        // Abaikan payload non-JSON.
+      }
+
+      if (ev.event === "error") {
+        const code =
+          typeof parsed.code === "string" ? parsed.code : "INTERNAL";
+        const message =
+          typeof parsed.message === "string"
+            ? parsed.message
+            : "Gagal memproses aksi proyek.";
+        throw new ApiClientError(code === "CONFLICT" ? 409 : 500, {
+          code,
+          message,
+        });
+      }
+
+      if (ev.event === "done" && typeof parsed.messageId === "string") {
+        messageId = parsed.messageId;
+      }
+    }
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      const { events, rest } = parseSseBuffer(buffer);
+      buffer = rest;
+      processEvents(events);
+    }
+
+    if (buffer.trim()) {
+      const { events } = parseSseBuffer(`${buffer}\n\n`);
+      processEvents(events);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return { messageId };
 }
 
 export async function getSettings(): Promise<SettingsResponse> {

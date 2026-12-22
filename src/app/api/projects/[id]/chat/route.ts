@@ -6,7 +6,16 @@ import {
   isTitleEligibleForAutoUpdate,
   TEMP_CHAT_SYSTEM_PROMPT,
 } from "@/server/ai/chat";
+import { buildRoleContext } from "@/server/ai/context";
 import { streamTextFromGateway } from "@/server/ai/gateway";
+import {
+  attachImagesToLatestUserMessage,
+  buildAnalisisExtraInstruction,
+  buildAnalisisTransitionText,
+  hasPriorAssistantReplyInAnalisis,
+  saveAnalisisDecisionAndAdvance,
+} from "@/server/ai/pipeline";
+import { classifyUserIntent } from "@/server/ai/roles";
 import {
   acquireProjectRun,
   cancelProjectRun,
@@ -37,6 +46,7 @@ import { getDb } from "@/server/db/client";
 import {
   countProjectUserMessages,
   getLatestActiveMessage,
+  getLatestAssistantTextMessageBefore,
   getLatestUserMessage,
   getMessageAttachments,
   insertMessageSequential,
@@ -331,7 +341,11 @@ export async function POST(
   }
 
   const userAttachments = getMessageAttachments(db, targetUserMessage.id);
-  const modelMessages = [
+  const isAnalisisStage = project.stage === "analisis";
+  const isAnalisisFollowUp =
+    isAnalisisStage &&
+    hasPriorAssistantReplyInAnalisis(db, projectId, targetUserMessage.seq);
+  const fallbackModelMessages = [
     buildTemporaryUserModelMessage(targetUserMessage.content_md, userAttachments, {
       modelSupportsImage,
     }),
@@ -352,6 +366,11 @@ export async function POST(
     async (writer) => {
       let partialText = "";
       let runFinished = false;
+      let activeSystemPrompt = TEMP_CHAT_SYSTEM_PROMPT;
+      let activeModelMessages = fallbackModelMessages;
+      let extraUsageIn = 0;
+      let extraUsageOut = 0;
+      let extraUsageEstimated = false;
 
       const onStreamAbort = (): void => {
         if (!run.abortController.signal.aborted) {
@@ -372,11 +391,140 @@ export async function POST(
           throw new RunAbortedError("Permintaan dibatalkan.");
         }
 
+        if (isAnalisisFollowUp) {
+          const priorAssistant = getLatestAssistantTextMessageBefore(
+            db,
+            projectId,
+            targetUserMessage.seq
+          );
+          const routerInputText =
+            targetUserMessage.content_md.trim() ||
+            (userAttachments.length > 0
+              ? `Pengguna mengirim ${userAttachments.length} lampiran.`
+              : "");
+
+          let routerIntent: "proceed" | "discuss" | "revise" = "discuss";
+          try {
+            const routerResult = await classifyUserIntent({
+              db,
+              modelId: resolvedModelId,
+              currentStage: "analisis",
+              userMessage: routerInputText,
+              lastAssistantExcerpt: priorAssistant?.content_md,
+              abortSignal: run.abortController.signal,
+            });
+            routerIntent = routerResult.data.intent;
+            extraUsageIn += routerResult.usage.tokensIn;
+            extraUsageOut += routerResult.usage.tokensOut;
+            extraUsageEstimated =
+              extraUsageEstimated || routerResult.usage.estimated;
+          } catch (routerError) {
+            if (
+              run.abortController.signal.aborted ||
+              writer.signal.aborted ||
+              isAbortLikeError(routerError)
+            ) {
+              throw routerError;
+            }
+            logger.warn(
+              "Klasifikasi Router gagal; diperlakukan sebagai discuss",
+              {
+                projectId,
+                runId: run.id,
+                error: routerError,
+              }
+            );
+            routerIntent = "discuss";
+          }
+
+          if (run.abortController.signal.aborted) {
+            throw new RunAbortedError("Permintaan dibatalkan.");
+          }
+
+          if (routerIntent === "proceed" || routerIntent === "revise") {
+            writer.send("progress", {
+              step: 1,
+              total: 1,
+              label: "Berpindah ke tahap Fitur",
+            });
+
+            saveAnalisisDecisionAndAdvance(db, {
+              projectId,
+              intent: routerIntent,
+              trigger: "router",
+              replyInput: targetUserMessage.content_md,
+            });
+
+            const transitionText = buildAnalisisTransitionText(
+              routerIntent,
+              "router"
+            );
+            partialText = transitionText;
+            const assistantMessage = insertMessageSequential(db, {
+              projectId,
+              role: "assistant",
+              kind: "text",
+              contentMd: transitionText,
+              interrupted: false,
+              modelId: resolvedModelId,
+            });
+
+            const combinedUsage = {
+              tokensIn: extraUsageIn,
+              tokensOut: extraUsageOut,
+              estimated: extraUsageEstimated,
+            };
+            finishProjectRun(db, run, {
+              status: "selesai",
+              usage: combinedUsage,
+            });
+            runFinished = true;
+
+            writer.send("delta", { text: transitionText });
+            writer.send("usage", {
+              in: combinedUsage.tokensIn,
+              out: combinedUsage.tokensOut,
+              estimated: combinedUsage.estimated,
+            });
+            writer.send("done", { messageId: assistantMessage.id });
+            return;
+          }
+        }
+
+        if (isAnalisisStage) {
+          const extraInstruction = isAnalisisFollowUp
+            ? undefined
+            : buildAnalisisExtraInstruction(
+                targetUserMessage.content_md,
+                userAttachments.length
+              );
+          const builtContext = await buildRoleContext({
+            db,
+            projectId,
+            role: "analis",
+            modelId: resolvedModelId,
+            stage: "analisis",
+            originMessageId: targetUserMessage.id,
+            extraSystemInstruction: extraInstruction,
+            abortSignal: run.abortController.signal,
+          });
+          activeSystemPrompt = builtContext.system;
+          activeModelMessages = attachImagesToLatestUserMessage(
+            builtContext.messages,
+            userAttachments,
+            { modelSupportsImage }
+          );
+        }
+
+        if (run.abortController.signal.aborted) {
+          throw new RunAbortedError("Permintaan dibatalkan.");
+        }
+
         const result = await streamTextFromGateway({
           db,
           modelId: resolvedModelId,
-          system: TEMP_CHAT_SYSTEM_PROMPT,
-          messages: modelMessages,
+          system: activeSystemPrompt,
+          messages: activeModelMessages,
           abortSignal: run.abortController.signal,
           onDelta: (deltaText) => {
             partialText += deltaText;
@@ -396,16 +544,22 @@ export async function POST(
           modelId: resolvedModelId,
         });
 
+        const combinedUsage = {
+          tokensIn: result.usage.tokensIn + extraUsageIn,
+          tokensOut: result.usage.tokensOut + extraUsageOut,
+          estimated: result.usage.estimated || extraUsageEstimated,
+        };
+
         finishProjectRun(db, run, {
           status: "selesai",
-          usage: result.usage,
+          usage: combinedUsage,
         });
         runFinished = true;
 
         writer.send("usage", {
-          in: result.usage.tokensIn,
-          out: result.usage.tokensOut,
-          estimated: result.usage.estimated,
+          in: combinedUsage.tokensIn,
+          out: combinedUsage.tokensOut,
+          estimated: combinedUsage.estimated,
         });
         writer.send("done", { messageId: assistantMessage.id });
 
@@ -430,11 +584,10 @@ export async function POST(
 
         if (wasAborted) {
           const estimatedUsage = {
-            tokensIn: estimateMessagesTokens(
-              TEMP_CHAT_SYSTEM_PROMPT,
-              modelMessages
-            ),
-            tokensOut: estimateTextTokens(partialText),
+            tokensIn:
+              estimateMessagesTokens(activeSystemPrompt, activeModelMessages) +
+              extraUsageIn,
+            tokensOut: estimateTextTokens(partialText) + extraUsageOut,
             estimated: true,
           };
 
@@ -477,11 +630,10 @@ export async function POST(
 
         const mapped = mapChatError(error);
         const estimatedUsage = {
-          tokensIn: estimateMessagesTokens(
-            TEMP_CHAT_SYSTEM_PROMPT,
-            modelMessages
-          ),
-          tokensOut: estimateTextTokens(partialText),
+          tokensIn:
+            estimateMessagesTokens(activeSystemPrompt, activeModelMessages) +
+            extraUsageIn,
+          tokensOut: estimateTextTokens(partialText) + extraUsageOut,
           estimated: true,
         };
 

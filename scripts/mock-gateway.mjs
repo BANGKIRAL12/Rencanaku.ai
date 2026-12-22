@@ -55,19 +55,25 @@ function detectRole(body) {
     .toLowerCase();
 
   const classifyRouterFromUserText = () => {
+    const markerIndex = userText.lastIndexOf("pesan pengguna:");
+    const targetText =
+      markerIndex >= 0
+        ? userText.slice(markerIndex + "pesan pengguna:".length).trim()
+        : userText;
+
     if (
-      userText.includes("kenapa") ||
-      userText.includes("mengapa") ||
-      userText.includes("apakah") ||
-      userText.includes("bagaimana") ||
-      userText.includes("?")
+      targetText.includes("kenapa") ||
+      targetText.includes("mengapa") ||
+      targetText.includes("apakah") ||
+      targetText.includes("bagaimana") ||
+      targetText.includes("?")
     ) {
       return "router_discuss";
     }
     if (
-      userText.includes("ubah") ||
-      userText.includes("revisi") ||
-      userText.includes("ganti")
+      targetText.includes("ubah") ||
+      targetText.includes("revisi") ||
+      targetText.includes("ganti")
     ) {
       return "router_revise";
     }
@@ -393,6 +399,16 @@ export function createMockGatewayServer(options = {}) {
             error: {
               message: "API key tidak valid (mock 401).",
               type: "authentication_error",
+            },
+          });
+          return;
+        }
+
+        if (scenario === "router-error" && role.startsWith("router")) {
+          sendJson(res, 500, {
+            error: {
+              message: "Router tiruan gagal sementara (mock 500).",
+              type: "server_error",
             },
           });
           return;

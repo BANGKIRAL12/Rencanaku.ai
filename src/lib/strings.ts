@@ -423,6 +423,8 @@ export const STRINGS = {
     stageCompletedAria: (label: string) => `${label} (selesai)`,
     stageActiveAria: (label: string) => `${label} (sedang berjalan)`,
     stageLockedAria: (label: string) => `${label} (terkunci)`,
+    stageAdvancedAnnouncement: (label: string) =>
+      `Tahap berpindah ke ${label}.`,
   },
   chat: {
     threadLabel: "Percakapan proyek",
@@ -441,6 +443,7 @@ export const STRINGS = {
     placeholder: "Tulis balasan atau arahan untuk proyek ini...",
     loadingLabel: "Memuat percakapan",
     cancelError: "Gagal menghentikan proses AI.",
+    actionError: "Gagal memproses aksi tahap.",
     runInProgressError: "Masih ada proses AI yang sedang berjalan pada proyek ini.",
     emptyTitle: "Mulai percakapan",
     emptyDescription: "Kirim ide atau pertanyaan pertama untuk merancang aplikasi ini.",
@@ -455,6 +458,7 @@ export const STRINGS = {
     approve: "Setujui",
     markDone: "Tandai selesai",
     reportIssue: "Ada masalah?",
+    proceedToFeatures: "Lanjut ke daftar fitur",
     generatePrd: "Buat PRD",
     generatePlan: "Buat PLAN",
     generateDesign: "Buat DESIGN.md",

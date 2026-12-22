@@ -5,6 +5,7 @@
   "normal": {
     "defaultText": "Saya memahami ide aplikasi Anda. Skala proyek terlihat sedang dengan beberapa alur utama. Sebelum lanjut ke daftar fitur, apakah ada batasan integrasi khusus yang perlu diperhatikan?",
     "roles": {
+      "analis": "Pemahaman ide: Anda ingin membangun aplikasi yang membantu pengguna mencatat dan mengelola alur kerja harian dengan lebih rapi.\n\nPerkiraan skala: Sedang, mencakup pengelolaan data utama, alur otentikasi sederhana, dan tampilan ringkasan.\n\nCelah dan hal yang belum jelas: Belum disebutkan apakah aplikasi perlu akses multi-pengguna, laporan berkala, atau integrasi layanan luar.\n\nSaran dan tips: Mulai dari satu alur inti paling penting terlebih dahulu agar versi awal cepat bisa diuji.\n\nApakah pemahaman ini sudah sesuai? Balas dengan catatan bila ada yang perlu diubah, atau konfirmasi untuk lanjut ke daftar fitur.",
       "router": {
         "intent": "proceed",
         "reason": "Pengguna menyetujui untuk melanjutkan ke tahap berikutnya."

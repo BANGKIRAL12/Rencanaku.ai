@@ -396,7 +396,11 @@ function formatAttachmentForMessage(input: {
     attachment.extracted_text
   ) {
     const suffix = attachment.truncated === 1 ? ' dipotong="true"' : "";
-    return `<lampiran nama="${safeName}"${suffix}>\n${attachment.extracted_text}\n</lampiran>`;
+    const safeText = attachment.extracted_text.replace(
+      /<\/lampiran/gi,
+      "<\\/lampiran"
+    );
+    return `<lampiran nama="${safeName}"${suffix}>\n${safeText}\n</lampiran>`;
   }
 
   const resolvedSummary =

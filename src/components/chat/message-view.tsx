@@ -3,13 +3,21 @@
 import * as React from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Check, Copy, FileText, Image as ImageIcon, RotateCcw, Square } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  FileText,
+  Image as ImageIcon,
+  RotateCcw,
+  Square,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { STRINGS } from "@/lib/strings";
 import { cn } from "@/lib/utils";
-import type { ChatMessageAttachment } from "@/types/project";
+import type { ChatMessageAttachment, ProjectStage } from "@/types/project";
 
 export interface MessageViewProps {
   role: "user" | "assistant";
@@ -18,6 +26,10 @@ export interface MessageViewProps {
   interrupted?: boolean;
   isLastAssistant?: boolean;
   canRetry?: boolean;
+  stageAnchor?: ProjectStage | null;
+  showProceedButton?: boolean;
+  proceedLoading?: boolean;
+  onProceedToFeatures?: () => void;
   error?: { code: string; message: string } | null;
   attachments?: ChatMessageAttachment[];
   onRetry?: () => void;
@@ -240,6 +252,10 @@ export function MessageView({
   interrupted = false,
   isLastAssistant = false,
   canRetry = false,
+  stageAnchor = null,
+  showProceedButton = false,
+  proceedLoading = false,
+  onProceedToFeatures,
   error = null,
   attachments,
   onRetry,
@@ -319,7 +335,8 @@ export function MessageView({
   return (
     <article
       aria-label={STRINGS.chat.assistantLabel}
-      className={cn("flex w-full flex-col gap-2", className)}
+      data-stage-anchor={stageAnchor ?? undefined}
+      className={cn("flex w-full flex-col gap-2 scroll-mt-4", className)}
     >
       {content.length > 0 ? (
         <div className="w-full text-base text-text break-words">
@@ -336,8 +353,26 @@ export function MessageView({
         <p className="text-xs font-medium text-text-muted">
           {STRINGS.chat.writing}
         </p>
-      ) : interrupted || (isLastAssistant && onRetry) ? (
+      ) : interrupted ||
+        (isLastAssistant && onRetry) ||
+        (showProceedButton && onProceedToFeatures) ? (
         <div className="flex flex-wrap items-center gap-2 pt-1">
+          {showProceedButton && onProceedToFeatures ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={proceedLoading}
+              disabled={proceedLoading}
+              onClick={onProceedToFeatures}
+            >
+              <span>{STRINGS.actions.proceedToFeatures}</span>
+              <ArrowRight
+                className="size-4 shrink-0"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+            </Button>
+          ) : null}
           {interrupted ? (
             <Badge
               variant="warning"
@@ -351,7 +386,7 @@ export function MessageView({
               variant="ghost"
               size="sm"
               onClick={onRetry}
-              disabled={!canRetry}
+              disabled={!canRetry || proceedLoading}
               aria-label={STRINGS.chat.retryAria}
             >
               <RotateCcw

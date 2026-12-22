@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type {
   ChatMessageAttachment,
   ChatMessageRecord,
@@ -152,6 +152,71 @@ export function getLatestUserMessage(
         eq(messages.project_id, projectId),
         eq(messages.role, "user"),
         eq(messages.superseded, 0)
+      )
+    )
+    .orderBy(desc(messages.seq))
+    .limit(1)
+    .get();
+  return row ? toMessageRecord(row) : null;
+}
+
+export function getFirstUserMessage(
+  db: AppDatabase,
+  projectId: string
+): ChatMessageRecord | null {
+  const row = db
+    .select()
+    .from(messages)
+    .where(
+      and(
+        eq(messages.project_id, projectId),
+        eq(messages.role, "user"),
+        eq(messages.superseded, 0)
+      )
+    )
+    .orderBy(asc(messages.seq))
+    .limit(1)
+    .get();
+  return row ? toMessageRecord(row) : null;
+}
+
+export function hasPriorAssistantTextMessage(
+  db: AppDatabase,
+  projectId: string,
+  beforeSeq: number
+): boolean {
+  const row = db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.project_id, projectId),
+        eq(messages.role, "assistant"),
+        eq(messages.kind, "text"),
+        eq(messages.superseded, 0),
+        lt(messages.seq, beforeSeq)
+      )
+    )
+    .limit(1)
+    .get();
+  return Boolean(row);
+}
+
+export function getLatestAssistantTextMessageBefore(
+  db: AppDatabase,
+  projectId: string,
+  beforeSeq: number
+): ChatMessageRecord | null {
+  const row = db
+    .select()
+    .from(messages)
+    .where(
+      and(
+        eq(messages.project_id, projectId),
+        eq(messages.role, "assistant"),
+        eq(messages.kind, "text"),
+        eq(messages.superseded, 0),
+        lt(messages.seq, beforeSeq)
       )
     )
     .orderBy(desc(messages.seq))

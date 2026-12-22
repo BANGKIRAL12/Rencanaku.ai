@@ -21,6 +21,7 @@ import {
   getProject,
   getSettings,
   listModels,
+  runProjectAction,
   updateSettings,
   uploadAttachment,
 } from "@/lib/api-client";
@@ -46,6 +47,7 @@ import {
   VideoFrameError,
   type VideoFrameProgress,
 } from "@/lib/video-frames";
+import { resolveStageForCardType } from "@/types/actions";
 import {
   ATTACHMENT_LIMITS,
   type ClientAttachmentItem,
@@ -55,9 +57,14 @@ import type {
   ChatMessageRecord,
   ErrorCardPayload,
   ProjectRecord,
+  ProjectStage,
   ProjectTokenStats,
 } from "@/types/project";
-import { ChatThread, type ThreadMessageItem } from "./chat-thread";
+import {
+  ChatThread,
+  type StageScrollRequest,
+  type ThreadMessageItem,
+} from "./chat-thread";
 import { EditableProjectTitle } from "./editable-project-title";
 import { StageIndicator } from "./stage-indicator";
 
@@ -226,6 +233,9 @@ export function WorkspaceView({
   const [streamError, setStreamError] =
     React.useState<ChatTransportErrorPayload | null>(null);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
+  const [isActionPending, setIsActionPending] = React.useState(false);
+  const [scrollRequest, setScrollRequest] =
+    React.useState<StageScrollRequest | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = React.useState("");
 
   const mountedRef = React.useRef(true);
@@ -284,6 +294,30 @@ export function WorkspaceView({
         return;
       }
       setLiveAnnouncement(STRINGS.chat.writingFinishedAnnouncement);
+
+      // Segarkan status proyek segera agar transisi tahap oleh Router langsung tampak di StageIndicator.
+      void getProject(projectId)
+        .then((detail) => {
+          if (!mountedRef.current) {
+            return;
+          }
+          setProject((prev) => {
+            if (prev.stage !== detail.project.stage) {
+              setLiveAnnouncement(
+                STRINGS.project.stageAdvancedAnnouncement(
+                  STRINGS.project.stages[detail.project.stage]
+                )
+              );
+            }
+            return detail.project;
+          });
+          if (detail.tokenStats) {
+            setTokenStats(detail.tokenStats);
+          }
+        })
+        .catch(() => {
+          // Pertahankan state lokal bila gagal menyegarkan.
+        });
 
       // Segarkan judul proyek sekali setelah pesan pertama selesai agar judul otomatis tampil.
       if (
@@ -968,7 +1002,7 @@ export function WorkspaceView({
   );
 
   const handleSend = () => {
-    if (!gatewayConfigured || isStreaming) {
+    if (!gatewayConfigured || isStreaming || isActionPending) {
       return;
     }
 
@@ -1074,7 +1108,7 @@ export function WorkspaceView({
   };
 
   const handleRetry = () => {
-    if (!gatewayConfigured || isStreaming) {
+    if (!gatewayConfigured || isStreaming || isActionPending) {
       return;
     }
 
@@ -1097,17 +1131,87 @@ export function WorkspaceView({
     });
   };
 
+  const handleProceedToFeatures = React.useCallback(async () => {
+    if (isStreaming || isActionPending || project.stage !== "analisis") {
+      return;
+    }
+    setIsActionPending(true);
+    setStreamError(null);
+    try {
+      await runProjectAction(projectId, { action: "proceed" });
+      await syncFromServer();
+      if (mountedRef.current) {
+        setLiveAnnouncement(
+          STRINGS.project.stageAdvancedAnnouncement(STRINGS.project.stages.fitur)
+        );
+      }
+    } catch (error) {
+      if (!mountedRef.current) {
+        return;
+      }
+      if (error instanceof ApiClientError && error.status === 401) {
+        router.push("/login");
+        return;
+      }
+      if (error instanceof ApiClientError && error.status === 409) {
+        await syncFromServer();
+      }
+      toast({
+        title:
+          error instanceof ApiClientError
+            ? error.message
+            : STRINGS.chat.actionError,
+        variant: "error",
+      });
+    } finally {
+      if (mountedRef.current) {
+        setIsActionPending(false);
+      }
+    }
+  }, [
+    isActionPending,
+    isStreaming,
+    project.stage,
+    projectId,
+    router,
+    syncFromServer,
+    toast,
+  ]);
+
+  const handleSelectStage = React.useCallback((stage: ProjectStage) => {
+    setScrollRequest((prev) => ({
+      stage,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  }, []);
+
   const threadMessages = React.useMemo<ThreadMessageItem[]>(() => {
+    const anchoredStages = new Set<ProjectStage>();
     const items: ThreadMessageItem[] = uiMessages.map((msg, index) => {
       const isLast = index === uiMessages.length - 1;
+      const msgKind = msg.metadata?.kind === "card" ? "card" : "text";
       const isErrorCard =
-        msg.metadata?.kind === "card" && msg.metadata?.cardType === "error";
+        msgKind === "card" && msg.metadata?.cardType === "error";
       const text = extractTextFromUiMessage(msg);
+
+      let stageAnchor: ProjectStage | null = null;
+      if (msg.role === "assistant" && !isErrorCard) {
+        const candidateStage =
+          msgKind === "card"
+            ? resolveStageForCardType(msg.metadata?.cardType)
+            : "analisis";
+        if (candidateStage && !anchoredStages.has(candidateStage)) {
+          anchoredStages.add(candidateStage);
+          stageAnchor = candidateStage;
+        }
+      }
 
       return {
         id: msg.id,
         role: msg.role === "user" ? "user" : "assistant",
         content: text,
+        kind: msgKind,
+        stageAnchor,
         isStreaming: isStreaming && isLast && msg.role === "assistant",
         interrupted: msg.metadata?.interrupted === true,
         error: isErrorCard
@@ -1128,6 +1232,7 @@ export function WorkspaceView({
           id: "streaming-placeholder",
           role: "assistant",
           content: "",
+          kind: "text",
           isStreaming: true,
         });
       }
@@ -1145,6 +1250,7 @@ export function WorkspaceView({
           id: "live-stream-error",
           role: "assistant",
           content: "",
+          kind: "card",
           error: {
             code: streamError.code,
             message: streamError.message,
@@ -1194,13 +1300,22 @@ export function WorkspaceView({
         </div>
       }
     >
-      <StageIndicator currentStage={project.stage} />
+      <StageIndicator
+        currentStage={project.stage}
+        onSelectStage={handleSelectStage}
+      />
 
       <main className="flex min-h-0 flex-1 flex-col bg-background">
         <ChatThread
           messages={threadMessages}
           isStreaming={isStreaming}
           liveAnnouncement={liveAnnouncement}
+          showProceedButton={project.stage === "analisis" && !isStreaming}
+          proceedLoading={isActionPending}
+          onProceedToFeatures={() => {
+            void handleProceedToFeatures();
+          }}
+          scrollRequest={scrollRequest}
           onRetry={handleRetry}
         />
 
