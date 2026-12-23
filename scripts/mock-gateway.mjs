@@ -83,6 +83,15 @@ function detectRole(body) {
   if (systemText.includes("[fitur_final]")) {
     return "fitur_final";
   }
+  if (systemText.includes("[stack_wizard]")) {
+    return "stack_wizard";
+  }
+  if (systemText.includes("[stack_plan]")) {
+    return "stack_plan";
+  }
+  if (systemText.includes("[stack_candidates]")) {
+    return "stack_candidates";
+  }
 
   const roleMatch = systemText.match(/\[ROLE:([a-z0-9_-]+)\]/i);
   if (roleMatch && roleMatch[1]) {
@@ -277,6 +286,133 @@ function buildDynamicFiturFinalRevision(body) {
     additions,
     summaryNote: "Catatan pengguna berhasil diterapkan ke daftar fitur.",
   };
+}
+
+function buildDynamicStackWizard(body, fallbackFixture) {
+  const baseQuestions = Array.isArray(fallbackFixture?.questions)
+    ? fallbackFixture.questions
+    : [];
+  if (baseQuestions.length === 0) {
+    return fallbackFixture;
+  }
+
+  const messages = Array.isArray(body?.messages) ? body.messages : [];
+  const userText = messages
+    .filter((m) => m?.role === "user")
+    .map((m) => (typeof m.content === "string" ? m.content : ""))
+    .join("\n");
+
+  const instructionMatch = userText.match(
+    /Arahan atau keputusan tambahan pengguna:\n([\s\S]*?)(?:\n\nBuat 4-8 pertanyaan|$)/i
+  );
+  const instructionText = (instructionMatch?.[1] || "").trim().toLowerCase();
+
+  if (!instructionText) {
+    return fallbackFixture;
+  }
+
+  const topicMatchers = [
+    { id: "stack_utama", pattern: /\b(next\.?js|nuxt|remix|sveltekit|laravel|django)\b/i },
+    { id: "frontend", pattern: /\b(tailwind|chakra|mui|shadcn|bootstrap)\b/i },
+    { id: "database", pattern: /\b(sqlite|postgres(?:ql)?|mysql|mariadb|mongodb|supabase)\b/i },
+    { id: "autentikasi", pattern: /\b(oauth|clerk|auth\.?js|nextauth|jwt|password bersama)\b/i },
+    { id: "hosting", pattern: /\b(vps|vercel|cloudflare|fly\.?io|tailscale|lokal saja)\b/i },
+    { id: "agent_coding", pattern: /\b(claude code|codex|cursor|gemini cli|copilot)\b/i },
+  ];
+
+  const skippedIds = new Set();
+  for (const matcher of topicMatchers) {
+    if (matcher.pattern.test(instructionText)) {
+      skippedIds.add(matcher.id);
+    }
+  }
+
+  const filtered = baseQuestions.filter((q) => !skippedIds.has(q.id));
+  if (filtered.length >= 4) {
+    return { questions: filtered.slice(0, 8) };
+  }
+
+  // Jaga batas minimum 4 pertanyaan sesuai skema PRD.
+  return { questions: baseQuestions.slice(0, 4) };
+}
+
+function buildDynamicStackCandidates(body, fallbackFixture) {
+  const baseItems = Array.isArray(fallbackFixture?.items)
+    ? fallbackFixture.items.map((item) => ({ ...item }))
+    : [];
+  const messages = Array.isArray(body?.messages) ? body.messages : [];
+  const userText = messages
+    .filter((m) => m?.role === "user")
+    .map((m) => (typeof m.content === "string" ? m.content : ""))
+    .join("\n");
+  const lower = userText.toLowerCase();
+
+  const hasFeedback = lower.includes("masalah verifikasi registry yang wajib diperbaiki:");
+  const hasChange = lower.includes("permintaan perubahan pengguna:");
+
+  if (hasChange) {
+    const changeMatch = userText.match(
+      /Permintaan perubahan pengguna:\n([\s\S]*?)(?:\nPertahankan nama|\n\n|$)/i
+    );
+    const changeText = (changeMatch?.[1] || "").toLowerCase();
+    if (changeText.includes("zod")) {
+      baseItems.push({
+        layer: "Validasi",
+        name: "zod",
+        ecosystem: "npm",
+        purpose: "Validasi skema runtime",
+        reason: "Ditambahkan sesuai permintaan perubahan pengguna.",
+      });
+    }
+    if (changeText.includes("date-fns")) {
+      baseItems.push({
+        layer: "Utilitas",
+        name: "date-fns",
+        ecosystem: "npm",
+        purpose: "Pemformatan tanggal",
+        reason: "Ditambahkan sesuai permintaan perubahan pengguna.",
+      });
+    }
+  }
+
+  if (lower.includes("uji-paket-hilang") && !hasFeedback) {
+    baseItems.push({
+      layer: "Utilitas",
+      name: "paket-hantu-xyz",
+      ecosystem: "npm",
+      purpose: "Pengujian paket tidak ada di registry",
+      reason: "Kandidat awal untuk menguji penolakan registry.",
+    });
+  }
+
+  if (lower.includes("uji-paket-deprecated") && !hasFeedback) {
+    baseItems.push({
+      layer: "Utilitas",
+      name: "legacy-deprecated-pkg",
+      ecosystem: "npm",
+      purpose: "Pengujian paket deprecated",
+      reason: "Kandidat awal untuk menguji penolakan paket deprecated.",
+    });
+  }
+
+  if (hasFeedback) {
+    const filtered = baseItems.filter(
+      (item) =>
+        item.name !== "paket-hantu-xyz" && item.name !== "legacy-deprecated-pkg"
+    );
+    if (lower.includes("paket-hantu-xyz") || lower.includes("legacy-deprecated-pkg")) {
+      filtered.push({
+        layer: "Utilitas",
+        name: "zod",
+        ecosystem: "npm",
+        purpose: "Validasi skema dan data runtime",
+        reason: "Pengganti aktif untuk paket yang ditolak registry.",
+      });
+    }
+    return { items: filtered };
+  }
+
+  return { items: baseItems };
 }
 
 function sendJson(res, status, payload) {
@@ -658,7 +794,11 @@ export function createMockGatewayServer(options = {}) {
               ? buildDynamicFiturBatch(body, scenarios.normal.roles.fitur)
               : role === "fitur_final"
                 ? buildDynamicFiturFinalRevision(body)
-                : (scenarios.normal.roles[role] ?? scenarios.normal.roles.router);
+                : role === "stack_wizard"
+                  ? buildDynamicStackWizard(body, scenarios.normal.roles.stack_wizard)
+                  : role === "stack_candidates"
+                    ? buildDynamicStackCandidates(body, scenarios.normal.roles.stack_candidates)
+                    : (scenarios.normal.roles[role] ?? scenarios.normal.roles.router);
           sendChatCompletionJson(res, {
             model: body.model,
             content: JSON.stringify(payload),
@@ -736,7 +876,11 @@ export function createMockGatewayServer(options = {}) {
             ? buildDynamicFiturBatch(body, scenarios.normal.roles.fitur)
             : role === "fitur_final"
               ? buildDynamicFiturFinalRevision(body)
-              : scenarios.normal.roles[role];
+              : role === "stack_wizard"
+                ? buildDynamicStackWizard(body, scenarios.normal.roles.stack_wizard)
+                : role === "stack_candidates"
+                  ? buildDynamicStackCandidates(body, scenarios.normal.roles.stack_candidates)
+                  : scenarios.normal.roles[role];
         const isTextRolePayload = typeof structuredPayload === "string";
         const wantsJson =
           !isTextRolePayload &&

@@ -331,7 +331,12 @@ export function WorkspaceView({
             return detail.project;
           });
           setUiMessages((prev) => {
-            if (stageChanged || detail.project.stage === "fitur") {
+            if (
+              stageChanged ||
+              detail.project.stage === "fitur" ||
+              detail.project.stage === "stack" ||
+              detail.project.stage === "verifikasi"
+            ) {
               return dbMessagesToVisibleUiMessages(detail.messages);
             }
             const nextVisible = dbMessagesToVisibleUiMessages(detail.messages);
@@ -1256,6 +1261,56 @@ export function WorkspaceView({
     [syncFromServer, toast]
   );
 
+  const handleStackSubmitted = React.useCallback(
+    async (_messageId: string, answerCount: number) => {
+      toast({
+        title: STRINGS.stackWizard.submitSuccessToast(answerCount),
+        variant: "success",
+      });
+      await syncFromServer();
+      if (mountedRef.current) {
+        setLiveAnnouncement(
+          STRINGS.project.stageAdvancedAnnouncement(
+            STRINGS.project.stages.verifikasi
+          )
+        );
+      }
+    },
+    [syncFromServer, toast]
+  );
+
+  const handleStackApproved = React.useCallback(
+    async (_messageId: string, itemCount: number) => {
+      toast({
+        title: STRINGS.stackConfirm.approveSuccessToast(itemCount),
+        variant: "success",
+      });
+      await syncFromServer();
+      if (mountedRef.current) {
+        setLiveAnnouncement(
+          STRINGS.project.stageAdvancedAnnouncement(STRINGS.project.stages.style)
+        );
+      }
+    },
+    [syncFromServer, toast]
+  );
+
+  const handleRetryStackVerification = React.useCallback(async () => {
+    toast({
+      title: STRINGS.stackConfirm.retrySuccessToast,
+      variant: "info",
+    });
+    await syncFromServer();
+  }, [syncFromServer, toast]);
+
+  const handleContinuedUnverifiedStack = React.useCallback(async () => {
+    toast({
+      title: STRINGS.stackConfirm.continueUnverifiedToast,
+      variant: "info",
+    });
+    await syncFromServer();
+  }, [syncFromServer, toast]);
+
   const handleRequestFeatureEdit = React.useCallback(() => {
     const el = promptTextareaRef.current;
     if (el) {
@@ -1321,7 +1376,11 @@ export function WorkspaceView({
 
     const willShowFeatureSkeleton =
       (isActionPending && project.stage === "analisis") ||
-      (isStreaming && (project.stage === "fitur" || progressLabel !== null));
+      (isStreaming &&
+        (project.stage === "fitur" ||
+          project.stage === "stack" ||
+          project.stage === "verifikasi" ||
+          progressLabel !== null));
 
     if (isStreaming && !willShowFeatureSkeleton) {
       const last = items[items.length - 1];
@@ -1386,12 +1445,16 @@ export function WorkspaceView({
     });
   }, [project.stage, uiMessages]);
 
+  const showStackSkeleton = isStreaming && project.stage === "stack";
+  const showStackConfirmSkeleton = isStreaming && project.stage === "verifikasi";
   const showFeatureFinalSkeleton =
     isStreaming && project.stage === "fitur" && isRevisingFinalFeatures;
   const showFeatureSkeleton =
     (isActionPending && project.stage === "analisis") ||
     (isStreaming &&
       !showFeatureFinalSkeleton &&
+      !showStackSkeleton &&
+      !showStackConfirmSkeleton &&
       (project.stage === "fitur" || progressLabel !== null));
 
   return (
@@ -1447,12 +1510,18 @@ export function WorkspaceView({
           proceedLoading={isActionPending}
           showFeatureSkeleton={showFeatureSkeleton}
           showFeatureFinalSkeleton={showFeatureFinalSkeleton}
+          showStackSkeleton={showStackSkeleton}
+          showStackConfirmSkeleton={showStackConfirmSkeleton}
           progressLabel={progressLabel}
           onProceedToFeatures={() => {
             void handleProceedToFeatures();
           }}
           onFeatureSubmitted={handleFeatureSubmitted}
           onFeaturesConfirmed={handleFeaturesConfirmed}
+          onStackSubmitted={handleStackSubmitted}
+          onStackApproved={handleStackApproved}
+          onRetryStackVerification={handleRetryStackVerification}
+          onContinuedUnverifiedStack={handleContinuedUnverifiedStack}
           onRequestFeatureEdit={handleRequestFeatureEdit}
           onUnauthorized={() => router.push("/login")}
           scrollRequest={scrollRequest}

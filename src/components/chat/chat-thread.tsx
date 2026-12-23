@@ -7,6 +7,10 @@ import {
   FeatureChecklistSkeleton,
   FeatureFinalCard,
   FeatureFinalSkeleton,
+  StackConfirmCard,
+  StackConfirmSkeleton,
+  StackWizardCard,
+  StackWizardSkeleton,
 } from "@/components/cards";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -18,6 +22,12 @@ import {
   parseFeatureFinalPayload,
   parseFeatureFinalState,
 } from "@/types/features";
+import {
+  parseStackConfirmPayload,
+  parseStackConfirmState,
+  parseStackWizardPayload,
+  parseStackWizardState,
+} from "@/types/stack";
 import type { ChatMessageAttachment, ProjectStage } from "@/types/project";
 import { MessageView } from "./message-view";
 
@@ -51,6 +61,8 @@ export interface ChatThreadProps {
   proceedLoading?: boolean;
   showFeatureSkeleton?: boolean;
   showFeatureFinalSkeleton?: boolean;
+  showStackSkeleton?: boolean;
+  showStackConfirmSkeleton?: boolean;
   progressLabel?: string | null;
   onProceedToFeatures?: () => void;
   onFeatureSubmitted?: (
@@ -61,6 +73,16 @@ export interface ChatThreadProps {
     messageId: string,
     totalSelected: number
   ) => void | Promise<void>;
+  onStackSubmitted?: (
+    messageId: string,
+    answerCount: number
+  ) => void | Promise<void>;
+  onStackApproved?: (
+    messageId: string,
+    itemCount: number
+  ) => void | Promise<void>;
+  onRetryStackVerification?: (messageId: string) => void | Promise<void>;
+  onContinuedUnverifiedStack?: (messageId: string) => void | Promise<void>;
   onRequestFeatureEdit?: () => void;
   onUnauthorized?: () => void;
   scrollRequest?: StageScrollRequest | null;
@@ -79,10 +101,16 @@ export function ChatThread({
   proceedLoading = false,
   showFeatureSkeleton = false,
   showFeatureFinalSkeleton = false,
+  showStackSkeleton = false,
+  showStackConfirmSkeleton = false,
   progressLabel = null,
   onProceedToFeatures,
   onFeatureSubmitted,
   onFeaturesConfirmed,
+  onStackSubmitted,
+  onStackApproved,
+  onRetryStackVerification,
+  onContinuedUnverifiedStack,
   onRequestFeatureEdit,
   onUnauthorized,
   scrollRequest = null,
@@ -122,7 +150,7 @@ export function ChatThread({
   }, []);
 
   const lastMessage = messages[messages.length - 1];
-  const scrollDependency = `${messages.length}:${lastMessage?.content.length ?? 0}:${isStreaming ? 1 : 0}:${showFeatureSkeleton ? 1 : 0}:${showFeatureFinalSkeleton ? 1 : 0}`;
+  const scrollDependency = `${messages.length}:${lastMessage?.content.length ?? 0}:${isStreaming ? 1 : 0}:${showFeatureSkeleton ? 1 : 0}:${showFeatureFinalSkeleton ? 1 : 0}:${showStackSkeleton ? 1 : 0}:${showStackConfirmSkeleton ? 1 : 0}`;
 
   React.useEffect(() => {
     const el = scrollContainerRef.current;
@@ -186,7 +214,11 @@ export function ChatThread({
         className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8"
       >
         <div className="mx-auto flex w-full max-w-chat flex-col gap-6 pb-4">
-          {messages.length === 0 && !showFeatureSkeleton && !showFeatureFinalSkeleton ? (
+          {messages.length === 0 &&
+          !showFeatureSkeleton &&
+          !showFeatureFinalSkeleton &&
+          !showStackSkeleton &&
+          !showStackConfirmSkeleton ? (
             <EmptyState
               className="py-12"
               icon={<MessageSquare className="size-8" strokeWidth={1.5} />}
@@ -207,6 +239,18 @@ export function ChatThread({
                   item.cardType === "fitur_final" &&
                   projectId
                     ? parseFeatureFinalPayload(item.payloadJson)
+                    : null;
+                const stackWizardPayload =
+                  item.kind === "card" &&
+                  item.cardType === "stack_wizard" &&
+                  projectId
+                    ? parseStackWizardPayload(item.payloadJson)
+                    : null;
+                const stackConfirmPayload =
+                  item.kind === "card" &&
+                  item.cardType === "stack_confirm" &&
+                  projectId
+                    ? parseStackConfirmPayload(item.payloadJson)
                     : null;
                 const cardNode =
                   featurePayload && projectId ? (
@@ -233,6 +277,33 @@ export function ChatThread({
                       disabled={isStreaming || proceedLoading}
                       onConfirmed={onFeaturesConfirmed}
                       onEditAgain={onRequestFeatureEdit}
+                      onUnauthorized={onUnauthorized}
+                    />
+                  ) : stackWizardPayload && projectId ? (
+                    <StackWizardCard
+                      projectId={projectId}
+                      messageId={item.id}
+                      payload={stackWizardPayload}
+                      initialState={parseStackWizardState(
+                        item.stateJson,
+                        stackWizardPayload
+                      )}
+                      superseded={item.superseded === true}
+                      disabled={isStreaming || proceedLoading}
+                      onSubmitted={onStackSubmitted}
+                      onUnauthorized={onUnauthorized}
+                    />
+                  ) : stackConfirmPayload && projectId ? (
+                    <StackConfirmCard
+                      projectId={projectId}
+                      messageId={item.id}
+                      payload={stackConfirmPayload}
+                      initialState={parseStackConfirmState(item.stateJson)}
+                      superseded={item.superseded === true}
+                      disabled={isStreaming || proceedLoading}
+                      onApproved={onStackApproved}
+                      onRetryVerification={onRetryStackVerification}
+                      onContinuedUnverified={onContinuedUnverifiedStack}
                       onUnauthorized={onUnauthorized}
                     />
                   ) : null;
@@ -263,6 +334,10 @@ export function ChatThread({
                 <FeatureChecklistSkeleton progressLabel={progressLabel} />
               ) : showFeatureFinalSkeleton ? (
                 <FeatureFinalSkeleton progressLabel={progressLabel} />
+              ) : showStackSkeleton ? (
+                <StackWizardSkeleton progressLabel={progressLabel} />
+              ) : showStackConfirmSkeleton ? (
+                <StackConfirmSkeleton progressLabel={progressLabel} />
               ) : null}
             </>
           )}

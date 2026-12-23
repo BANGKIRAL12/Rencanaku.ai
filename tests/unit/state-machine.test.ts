@@ -131,10 +131,35 @@ describe("state-machine tahap proyek", () => {
       assertActionAllowedForStage("fitur", { action: "confirm_features" })
     ).not.toThrow();
 
-    // Aksi cocok tahap tetapi belum aktif (Step S-18+) tetap 409 CONFLICT
-    expect(isActionAllowedForStage("verifikasi", { action: "approve_stack" })).toBe(true);
+    // submit_stack_answers sudah aktif sejak Step S-18
+    const submitStackPayload = {
+      action: "submit_stack_answers" as const,
+      messageId: "msg-stack-1",
+      answers: { q1: { value: "nextjs" } },
+    };
+    expect(isActionAllowedForStage("stack", submitStackPayload)).toBe(true);
+    expect(() =>
+      assertActionAllowedForStage("stack", submitStackPayload)
+    ).not.toThrow();
+    expect(isActionAllowedForStage("fitur", submitStackPayload)).toBe(false);
     try {
-      assertActionAllowedForStage("verifikasi", { action: "approve_stack" });
+      assertActionAllowedForStage("fitur", submitStackPayload);
+      expect.fail("Seharusnya melempar CONFLICT");
+    } catch (error) {
+      expect((error as AiGatewayError).status).toBe(409);
+      expect((error as AiGatewayError).code).toBe("CONFLICT");
+    }
+
+    // approve_stack sudah aktif sejak Step S-19
+    expect(isActionAllowedForStage("verifikasi", { action: "approve_stack" })).toBe(true);
+    expect(() =>
+      assertActionAllowedForStage("verifikasi", { action: "approve_stack" })
+    ).not.toThrow();
+
+    // Aksi cocok tahap tetapi belum aktif (Step S-21+) tetap 409 CONFLICT
+    expect(isActionAllowedForStage("style", { action: "approve_style" })).toBe(true);
+    try {
+      assertActionAllowedForStage("style", { action: "approve_style" });
       expect.fail("Seharusnya melempar CONFLICT");
     } catch (error) {
       expect((error as AiGatewayError).status).toBe(409);

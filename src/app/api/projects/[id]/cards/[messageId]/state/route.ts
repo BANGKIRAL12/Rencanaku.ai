@@ -11,6 +11,7 @@ import { getDb } from "@/server/db/client";
 import { featureCardStateSchema } from "@/server/db/features";
 import { getMessageById, updateMessageStateJson } from "@/server/db/messages";
 import { getProjectById, isSafeProjectId } from "@/server/db/projects";
+import { stackWizardStateSchema } from "@/server/db/stack";
 
 export const dynamic = "force-dynamic";
 
@@ -131,6 +132,62 @@ export async function PATCH(
       selections: validatedState.data.selections,
       extras: validatedState.data.extras,
       note: validatedState.data.note,
+      submitted: false,
+    };
+
+    const ok = updateMessageStateJson(
+      db,
+      projectId,
+      messageId,
+      JSON.stringify(sanitizedState)
+    );
+    if (!ok) {
+      return apiError("NOT_FOUND", "Kartu tidak ditemukan.", 404);
+    }
+
+    return appendSetCookies(
+      responseHeaders,
+      new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } })
+    );
+  }
+
+  if (message.card_type === "stack_wizard") {
+    if (message.state_json) {
+      try {
+        const existingState = JSON.parse(message.state_json) as Record<
+          string,
+          unknown
+        >;
+        if (existingState?.submitted === true) {
+          return apiError(
+            "CONFLICT",
+            "Kartu wizard stack ini sudah dikirim dan bersifat hanya baca.",
+            409
+          );
+        }
+      } catch {
+        // Abaikan state lama rusak agar bisa ditimpa dengan state baru yang valid.
+      }
+    }
+
+    const validatedState = stackWizardStateSchema.safeParse(
+      outerParsed.data.state
+    );
+    if (!validatedState.success) {
+      return apiError(
+        "VALIDATION",
+        "Keadaan kartu wizard stack tidak valid.",
+        422,
+        {
+          fieldErrors: extractZodFieldErrors(validatedState.error.issues),
+        }
+      );
+    }
+
+    // Pastikan klien tidak menandai submitted=true lewat endpoint autosave.
+    const sanitizedState = {
+      currentIndex: validatedState.data.currentIndex,
+      answers: validatedState.data.answers,
       submitted: false,
     };
 

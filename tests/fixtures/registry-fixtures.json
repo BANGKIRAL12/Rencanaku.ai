@@ -1,0 +1,147 @@
+{
+  "nodeLts": [
+    { "version": "v22.14.0", "lts": "Jod", "date": "2026-02-11", "security": false },
+    { "version": "v20.18.3", "lts": "Iron", "date": "2026-02-10", "security": true },
+    { "version": "v23.7.0", "lts": false, "date": "2026-02-12", "security": false }
+  ],
+  "npm": {
+    "next": {
+      "name": "next",
+      "dist-tags": { "latest": "15.2.0" },
+      "time": {
+        "modified": "2026-12-01T00:00:00.000Z",
+        "15.2.0": "2026-11-15T00:00:00.000Z",
+        "14.2.24": "2026-02-01T00:00:00.000Z"
+      },
+      "versions": {
+        "15.2.0": {
+          "engines": { "node": ">=18.18.0" },
+          "peerDependencies": { "react": "^18.2.0 || ^19.0.0" }
+        },
+        "14.2.24": {
+          "engines": { "node": ">=18.17.0" },
+          "peerDependencies": { "react": "^18.2.0" }
+        }
+      }
+    },
+    "react": {
+      "name": "react",
+      "dist-tags": { "latest": "18.3.1" },
+      "time": {
+        "modified": "2026-10-01T00:00:00.000Z",
+        "19.0.0": "2026-10-01T00:00:00.000Z",
+        "18.3.1": "2026-08-01T00:00:00.000Z"
+      },
+      "versions": {
+        "19.0.0": { "engines": { "node": ">=18.0.0" }, "peerDependencies": {} },
+        "18.3.1": { "engines": { "node": ">=18.0.0" }, "peerDependencies": {} }
+      }
+    },
+    "lucide-react": {
+      "name": "lucide-react",
+      "dist-tags": { "latest": "0.475.0" },
+      "time": {
+        "modified": "2026-11-20T00:00:00.000Z",
+        "0.475.0": "2026-11-20T00:00:00.000Z",
+        "0.450.0": "2026-07-10T00:00:00.000Z"
+      },
+      "versions": {
+        "0.475.0": { "peerDependencies": { "react": "^19.0.0" } },
+        "0.450.0": { "peerDependencies": { "react": "^16.5.1 || ^17.0.0 || ^18.0.0" } }
+      }
+    },
+    "zod": {
+      "name": "zod",
+      "dist-tags": { "latest": "3.24.2" },
+      "time": {
+        "modified": "2026-11-01T00:00:00.000Z",
+        "3.24.2": "2026-11-01T00:00:00.000Z"
+      },
+      "versions": {
+        "3.24.2": { "engines": { "node": ">=18.0.0" }, "peerDependencies": {} }
+      }
+    },
+    "date-fns": {
+      "name": "date-fns",
+      "dist-tags": { "latest": "4.1.0" },
+      "time": {
+        "modified": "2026-09-01T00:00:00.000Z",
+        "4.1.0": "2026-09-01T00:00:00.000Z"
+      },
+      "versions": {
+        "4.1.0": { "peerDependencies": {} }
+      }
+    },
+    "stale-lib": {
+      "name": "stale-lib",
+      "dist-tags": { "latest": "1.0.0" },
+      "time": {
+        "modified": "2024-01-15T00:00:00.000Z",
+        "1.0.0": "2024-01-15T00:00:00.000Z"
+      },
+      "versions": {
+        "1.0.0": { "peerDependencies": {} }
+      }
+    },
+    "legacy-deprecated-pkg": {
+      "name": "legacy-deprecated-pkg",
+      "dist-tags": { "latest": "2.1.0" },
+      "time": {
+        "modified": "2026-01-01T00:00:00.000Z",
+        "2.1.0": "2026-01-01T00:00:00.000Z"
+      },
+      "versions": {
+        "2.1.0": {
+          "deprecated": "Gunakan zod sebagai pengganti.",
+          "peerDependencies": {}
+        }
+      }
+    },
+    "future-node-pkg": {
+      "name": "future-node-pkg",
+      "dist-tags": { "latest": "3.0.0" },
+      "time": {
+        "modified": "2026-11-01T00:00:00.000Z",
+        "3.0.0": "2026-11-01T00:00:00.000Z",
+        "2.0.0": "2026-05-01T00:00:00.000Z"
+      },
+      "versions": {
+        "3.0.0": { "engines": { "node": ">=24.0.0" }, "peerDependencies": {} },
+        "2.0.0": { "engines": { "node": ">=20.0.0" }, "peerDependencies": {} }
+      }
+    }
+  },
+  "pypi": {
+    "fastapi": {
+      "info": {
+        "name": "fastapi",
+        "version": "0.115.6",
+        "requires_python": ">=3.8",
+        "yanked": false,
+        "classifiers": ["Development Status :: 4 - Beta"]
+      },
+      "releases": {
+        "0.115.6": [
+          { "upload_time_iso_8601": "2026-11-10T10:00:00Z", "yanked": false }
+        ],
+        "0.115.5": [
+          { "upload_time_iso_8601": "2026-10-01T10:00:00Z", "yanked": false }
+        ]
+      }
+    },
+    "old-inactive-py": {
+      "info": {
+        "name": "old-inactive-py",
+        "version": "0.9.0",
+        "requires_python": ">=3.7",
+        "yanked": false,
+        "classifiers": ["Development Status :: 7 - Inactive"]
+      },
+      "releases": {
+        "0.9.0": [
+          { "upload_time_iso_8601": "2023-05-01T10:00:00Z", "yanked": false }
+        ]
+      }
+    }
+  }
+}

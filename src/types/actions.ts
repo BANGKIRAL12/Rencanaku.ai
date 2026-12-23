@@ -27,7 +27,9 @@ export type ProjectActionPayload =
       messageId: string;
       answers: Record<string, StackAnswerInput>;
     }
-  | { action: "approve_stack" }
+  | { action: "approve_stack"; allowUnverified?: boolean }
+  | { action: "retry_stack_verification" }
+  | { action: "continue_unverified_stack" }
   | {
       action: "select_style";
       messageId: string;

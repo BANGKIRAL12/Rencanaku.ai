@@ -461,6 +461,9 @@ export const STRINGS = {
     proceedToFeatures: "Lanjut ke daftar fitur",
     confirmFeatures: "Konfirmasi fitur",
     editAgain: "Ubah lagi",
+    next: "Berikutnya",
+    submitAnswers: "Kirim jawaban",
+    approveStack: "Setuju dan lanjut",
     generatePrd: "Buat PRD",
     generatePlan: "Buat PLAN",
     generateDesign: "Buat DESIGN.md",
@@ -557,6 +560,81 @@ export const STRINGS = {
     confirmError: "Gagal mengonfirmasi fitur final.",
     confirmSuccessToast: (count: number) =>
       `${count} fitur final dikonfirmasi dan dikunci.`,
+  },
+  stackWizard: {
+    loadingTitle: "Menyusun pertanyaan stack...",
+    loadingDefaultLabel: "Menyiapkan wizard pemilihan teknologi",
+    counter: (current: number, total: number) => `${current} dari ${total}`,
+    answeredProgress: (answered: number, total: number) =>
+      `${answered}/${total} terjawab`,
+    questionAnnouncement: (current: number, total: number, title: string) =>
+      `Pertanyaan ${current} dari ${total}: ${title}`,
+    recommendedBadge: "Disarankan",
+    customOptionLabel: "Lainnya",
+    customOptionDescription: "Tulis pilihan stack atau catatan sendiri.",
+    customInputLabel: (questionTitle: string) =>
+      `Jawaban lainnya untuk: ${questionTitle}`,
+    customInputPlaceholder: "Tulis pilihan yang kamu inginkan...",
+    customRequiredHint: "Isi jawaban lainnya agar dapat melanjutkan.",
+    customCharCount: (current: number, max: number) => `${current}/${max}`,
+    answerRequiredHint: "Pilih satu jawaban untuk melanjutkan.",
+    incompleteAllHint: "Lengkapi semua pertanyaan sebelum mengirim.",
+    supersededBadge: "Digantikan",
+    supersededHint:
+      "Wizard stack ini telah digantikan oleh pertanyaan terbaru dan hanya dapat dibaca.",
+    submittedBadge: "Terkirim",
+    submittedHint:
+      "Jawaban stack sudah disimpan dan tahap berpindah ke Verifikasi.",
+    submittedSummaryTitle: "Ringkasan jawaban stack",
+    savedStatus: "Tersimpan",
+    savingStatus: "Menyimpan...",
+    retryingStatus: (attempt: number, max: number) =>
+      `Belum tersimpan, mencoba lagi (${attempt}/${max})...`,
+    saveErrorStatus: "Gagal menyimpan otomatis.",
+    saveRetryButton: "Coba lagi",
+    submitError: "Gagal mengirim jawaban wizard stack.",
+    submitSuccessToast: (count: number) =>
+      `${count} jawaban stack tersimpan.`,
+  },
+  stackConfirm: {
+    title: "Konfirmasi stack dan versi",
+    loadingTitle: "Memverifikasi stack dan versi...",
+    loadingDefaultLabel: "Mengecek registry paket dan kompatibilitas",
+    verifiedBadge: "Terverifikasi",
+    warningBadge: "Perlu perhatian",
+    unverifiedBadge: "Tidak terverifikasi",
+    unreachableBadge: "Registry tidak terjangkau",
+    supersededBadge: "Digantikan",
+    supersededHint:
+      "Kartu konfirmasi ini telah digantikan oleh verifikasi terbaru dan hanya dapat dibaca.",
+    approvedBadge: "Disetujui",
+    approvedHint:
+      "Stack sudah disimpan dan tahap proyek berpindah ke Style.",
+    runtimeLabel: "Runtime",
+    packageManagerLabel: "Package manager",
+    tableCaption: "Daftar komponen stack dan versi terverifikasi",
+    colLayer: "Lapisan",
+    colChoice: "Pilihan",
+    colVersion: "Versi",
+    colReason: "Alasan",
+    resolvedFromLabel: (fromVer: string) => `dari ${fromVer}`,
+    routesTitle: "Rute halaman",
+    installCommandTitle: "Perintah instalasi",
+    copyCommandAria: "Salin perintah instalasi",
+    notesTitle: "Catatan kompatibilitas",
+    unreachableBannerTitle: "Registry paket tidak dapat dijangkau",
+    unreachableBannerDescription:
+      "Coba verifikasi ulang atau lanjutkan dengan penanda tidak terverifikasi.",
+    continueUnverifiedButton: "Lanjut tanpa verifikasi",
+    changeHint:
+      "Perubahan lewat kolom prompt di bawah hanya memverifikasi ulang paket yang berubah.",
+    approveError: "Gagal menyetujui stack.",
+    retryError: "Gagal memverifikasi ulang stack.",
+    continueUnverifiedError: "Gagal melanjutkan tanpa verifikasi.",
+    approveSuccessToast: (count: number) =>
+      `${count} komponen stack disimpan dan disetujui.`,
+    retrySuccessToast: "Verifikasi ulang stack selesai.",
+    continueUnverifiedToast: "Stack dilanjutkan dengan penanda tidak terverifikasi.",
   },
   toast: {
     regionLabel: "Notifikasi",

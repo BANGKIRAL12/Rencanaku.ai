@@ -1,11 +1,16 @@
 import { logger } from "@/lib/logger";
 import {
   applyFeatureNotesPipeline,
+  approveStack,
   assertActionAllowedForStage,
   confirmFinalFeatures,
   generateFeatureListPipeline,
+  generateStackQuestionsPipeline,
+  markStackConfirmContinueUnverified,
   projectActionSchema,
   saveAnalisisDecisionAndAdvance,
+  submitStackAnswers,
+  verifyStackPipeline,
 } from "@/server/ai/pipeline";
 import {
   acquireProjectRun,
@@ -43,6 +48,14 @@ import {
   type FeatureCardExtraItem,
   type FeatureCardState,
 } from "@/types/features";
+import {
+  isStackQuestionAnswered,
+  parseStackConfirmPayload,
+  parseStackConfirmState,
+  parseStackWizardPayload,
+  parseStackWizardState,
+  sanitizeStackWizardAnswers,
+} from "@/types/stack";
 
 export const dynamic = "force-dynamic";
 
@@ -259,6 +272,113 @@ export async function POST(
     }
   }
 
+  if (actionPayload.action === "submit_stack_answers") {
+    const cardMessage = getMessageById(db, projectId, actionPayload.messageId);
+    if (
+      !cardMessage ||
+      cardMessage.kind !== "card" ||
+      cardMessage.card_type !== "stack_wizard"
+    ) {
+      return apiError(
+        "NOT_FOUND",
+        "Kartu wizard pertanyaan stack tidak ditemukan.",
+        404
+      );
+    }
+    if (cardMessage.superseded === 1) {
+      return apiError(
+        "CONFLICT",
+        "Kartu wizard stack ini sudah digantikan dan bersifat hanya baca.",
+        409
+      );
+    }
+    const wizardPayload = parseStackWizardPayload(cardMessage.payload_json);
+    if (!wizardPayload || wizardPayload.questions.length === 0) {
+      return apiError(
+        "CONFLICT",
+        "Isi pertanyaan wizard stack tidak valid.",
+        409
+      );
+    }
+    const wizardState = parseStackWizardState(
+      cardMessage.state_json,
+      wizardPayload
+    );
+    if (wizardState.submitted) {
+      return apiError(
+        "CONFLICT",
+        "Jawaban wizard stack dari kartu ini sudah dikirim sebelumnya.",
+        409
+      );
+    }
+    const sanitized = sanitizeStackWizardAnswers(
+      wizardPayload,
+      actionPayload.answers
+    );
+    const missing = wizardPayload.questions.filter(
+      (q) => !isStackQuestionAnswered(q, sanitized[q.id])
+    );
+    if (missing.length > 0) {
+      const fieldErrors: Record<string, string[]> = {};
+      for (const q of missing) {
+        fieldErrors[`answers.${q.id}`] = ["Pertanyaan ini wajib dijawab."];
+      }
+      return apiError(
+        "VALIDATION",
+        `Pertanyaan "${missing[0]!.title}" belum dijawab dengan lengkap.`,
+        422,
+        { fieldErrors }
+      );
+    }
+  }
+
+  if (actionPayload.action === "retry_stack_verification") {
+    const gatewayConfig = getGatewayConfig(db);
+    if (!gatewayConfig.baseUrl || !gatewayConfig.baseUrl.trim()) {
+      return apiError(
+        "GATEWAY_NOT_CONFIGURED",
+        "Gateway AI belum diatur. Buka Pengaturan untuk mengisi Base URL dan API key.",
+        409
+      );
+    }
+    if (resolvedModelId === "system") {
+      return apiError("VALIDATION", "Pilih model AI terlebih dahulu.", 422, {
+        fieldErrors: { modelId: ["Pilih model AI terlebih dahulu."] },
+      });
+    }
+  }
+
+  if (actionPayload.action === "approve_stack") {
+    const activeConfirmCard = getActiveCardMessage(db, projectId, "stack_confirm");
+    if (!activeConfirmCard) {
+      return apiError(
+        "CONFLICT",
+        "Belum ada kartu konfirmasi stack aktif untuk disetujui.",
+        409
+      );
+    }
+    const confirmState = parseStackConfirmState(activeConfirmCard.state_json);
+    if (confirmState.approved) {
+      return apiError("CONFLICT", "Stack sudah disetujui sebelumnya.", 409);
+    }
+    const confirmPayload = parseStackConfirmPayload(activeConfirmCard.payload_json);
+    if (!confirmPayload || confirmPayload.rows.length === 0) {
+      return apiError("CONFLICT", "Data kartu konfirmasi stack tidak valid.", 409);
+    }
+    const hasUnreachable = confirmPayload.rows.some((r) => r.status === "unreachable");
+    const allowedUnverified =
+      actionPayload.allowUnverified === true ||
+      confirmState.continueUnverified === true ||
+      confirmPayload.unverifiedMode === true;
+    if (hasUnreachable && !allowedUnverified) {
+      return apiError(
+        "CONFLICT",
+        "Registry belum terjangkau. Pilih Coba lagi atau Lanjut tanpa verifikasi terlebih dahulu.",
+        409
+      );
+    }
+  }
+
   let run: ActiveAiRun;
   try {
     run = acquireProjectRun(db, {
@@ -267,7 +387,13 @@ export async function POST(
         actionPayload.action === "proceed" ||
         actionPayload.action === "submit_features"
           ? "fitur"
-          : "router",
+          : actionPayload.action === "confirm_features" ||
+              actionPayload.action === "submit_stack_answers" ||
+              actionPayload.action === "retry_stack_verification" ||
+              actionPayload.action === "approve_stack" ||
+              actionPayload.action === "continue_unverified_stack"
+            ? "arsitek"
+            : "router",
       stage: project.stage,
       modelId: resolvedModelId,
       externalSignal: request.signal,
@@ -443,12 +569,179 @@ export async function POST(
 
         if (actionPayload.action === "confirm_features") {
           writer.send("progress", {
-            step: 1,
+            step: 0,
             total: 1,
             label: "Mengunci fitur dan berpindah ke tahap Stack",
           });
 
           const confirmResult = confirmFinalFeatures(db, projectId, {
+            modelId: resolvedModelId === "system" ? null : resolvedModelId,
+          });
+
+          writer.send("delta", { text: confirmResult.confirmationText });
+
+          const gatewayConfig = getGatewayConfig(db);
+          const canGenerateWizard =
+            Boolean(gatewayConfig.baseUrl && gatewayConfig.baseUrl.trim()) &&
+            resolvedModelId !== "system";
+
+          if (!canGenerateWizard) {
+            finishProjectRun(db, run, {
+              status: "selesai",
+              usage: { tokensIn: 0, tokensOut: 0, estimated: false },
+            });
+            runFinished = true;
+            writer.send("done", { messageId: confirmResult.messageId });
+            return;
+          }
+
+          const wizardResult = await generateStackQuestionsPipeline({
+            db,
+            projectId,
+            modelId: resolvedModelId,
+            abortSignal: run.abortController.signal,
+            onProgress: (progress) => {
+              writer.send("progress", progress);
+            },
+          });
+
+          finishProjectRun(db, run, {
+            status: "selesai",
+            usage: wizardResult.usage,
+          });
+          runFinished = true;
+
+          writer.send("card", {
+            messageId: wizardResult.messageId,
+            cardType: "stack_wizard",
+            payload: wizardResult.payload,
+          });
+          writer.send("usage", {
+            in: wizardResult.usage.tokensIn,
+            out: wizardResult.usage.tokensOut,
+            estimated: wizardResult.usage.estimated,
+          });
+          writer.send("done", { messageId: wizardResult.messageId });
+          return;
+        }
+
+        if (actionPayload.action === "submit_stack_answers") {
+          writer.send("progress", {
+            step: 0,
+            total: 3,
+            label: "Menyimpan jawaban stack dan berpindah ke tahap Verifikasi",
+          });
+
+          const submitResult = submitStackAnswers(db, projectId, {
+            messageId: actionPayload.messageId,
+            answers: actionPayload.answers,
+            modelId: resolvedModelId === "system" ? null : resolvedModelId,
+          });
+
+          writer.send("delta", { text: submitResult.confirmationText });
+
+          const gatewayConfig = getGatewayConfig(db);
+          const canVerify =
+            Boolean(gatewayConfig.baseUrl && gatewayConfig.baseUrl.trim()) &&
+            resolvedModelId !== "system";
+
+          if (!canVerify) {
+            finishProjectRun(db, run, {
+              status: "selesai",
+              usage: { tokensIn: 0, tokensOut: 0, estimated: false },
+            });
+            runFinished = true;
+            writer.send("done", { messageId: submitResult.messageId });
+            return;
+          }
+
+          const verifyResult = await verifyStackPipeline({
+            db,
+            projectId,
+            modelId: resolvedModelId,
+            abortSignal: run.abortController.signal,
+            onProgress: (progress) => {
+              writer.send("progress", progress);
+            },
+          });
+
+          finishProjectRun(db, run, {
+            status: "selesai",
+            usage: verifyResult.usage,
+          });
+          runFinished = true;
+
+          writer.send("card", {
+            messageId: verifyResult.messageId,
+            cardType: "stack_confirm",
+            payload: verifyResult.payload,
+          });
+          writer.send("usage", {
+            in: verifyResult.usage.tokensIn,
+            out: verifyResult.usage.tokensOut,
+            estimated: verifyResult.usage.estimated,
+          });
+          writer.send("done", { messageId: verifyResult.messageId });
+          return;
+        }
+
+        if (actionPayload.action === "retry_stack_verification") {
+          const verifyResult = await verifyStackPipeline({
+            db,
+            projectId,
+            modelId: resolvedModelId,
+            abortSignal: run.abortController.signal,
+            onProgress: (progress) => {
+              writer.send("progress", progress);
+            },
+          });
+
+          finishProjectRun(db, run, {
+            status: "selesai",
+            usage: verifyResult.usage,
+          });
+          runFinished = true;
+
+          writer.send("card", {
+            messageId: verifyResult.messageId,
+            cardType: "stack_confirm",
+            payload: verifyResult.payload,
+          });
+          writer.send("usage", {
+            in: verifyResult.usage.tokensIn,
+            out: verifyResult.usage.tokensOut,
+            estimated: verifyResult.usage.estimated,
+          });
+          writer.send("done", { messageId: verifyResult.messageId });
+          return;
+        }
+
+        if (actionPayload.action === "continue_unverified_stack") {
+          const updated = markStackConfirmContinueUnverified(db, projectId);
+          finishProjectRun(db, run, {
+            status: "selesai",
+            usage: { tokensIn: 0, tokensOut: 0, estimated: false },
+          });
+          runFinished = true;
+
+          writer.send("card", {
+            messageId: updated.messageId,
+            cardType: "stack_confirm",
+            payload: updated.payload,
+          });
+          writer.send("done", { messageId: updated.messageId });
+          return;
+        }
+
+        if (actionPayload.action === "approve_stack") {
+          writer.send("progress", {
+            step: 1,
+            total: 1,
+            label: "Menyimpan stack dan berpindah ke tahap Style",
+          });
+
+          const approveResult = approveStack(db, projectId, {
+            allowUnverified: actionPayload.allowUnverified,
             modelId: resolvedModelId === "system" ? null : resolvedModelId,
           });
 
@@ -458,8 +751,8 @@ export async function POST(
           });
           runFinished = true;
 
-          writer.send("delta", { text: confirmResult.confirmationText });
-          writer.send("done", { messageId: confirmResult.messageId });
+          writer.send("delta", { text: approveResult.confirmationText });
+          writer.send("done", { messageId: approveResult.messageId });
           return;
         }
 

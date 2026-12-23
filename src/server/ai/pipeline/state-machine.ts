@@ -25,13 +25,17 @@ export const NEXT_STAGE_MAP: Record<ProjectStage, ProjectStage | null> = {
 };
 
 /**
- * Aksi yang aktif hingga Step S-17. Aksi tahap berikutnya sudah ada di union
+ * Aksi yang aktif hingga Step S-19. Aksi tahap berikutnya sudah ada di union
  * agar penolakan tahap yang salah mengembalikan 409 CONFLICT.
  */
 export const ACTIVE_ACTIONS: ReadonlySet<ProjectActionName> = new Set([
   "proceed",
   "submit_features",
   "confirm_features",
+  "submit_stack_answers",
+  "approve_stack",
+  "retry_stack_verification",
+  "continue_unverified_stack",
 ]);
 
 export function getStageIndex(stage: ProjectStage): number {
@@ -115,6 +119,13 @@ export const projectActionSchema: z.ZodType<ProjectActionPayload> =
     }),
     z.object({
       action: z.literal("approve_stack"),
+      allowUnverified: z.boolean().optional(),
+    }),
+    z.object({
+      action: z.literal("retry_stack_verification"),
+    }),
+    z.object({
+      action: z.literal("continue_unverified_stack"),
     }),
     z.object({
       action: z.literal("select_style"),
@@ -154,6 +165,8 @@ export function getAllowedStagesForAction(
     case "submit_stack_answers":
       return ["stack"];
     case "approve_stack":
+    case "retry_stack_verification":
+    case "continue_unverified_stack":
       return ["verifikasi"];
     case "select_style":
     case "approve_style":

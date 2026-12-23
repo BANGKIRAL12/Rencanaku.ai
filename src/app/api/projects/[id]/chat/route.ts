@@ -13,9 +13,11 @@ import {
   attachImagesToLatestUserMessage,
   buildAnalisisExtraInstruction,
   generateFeatureListPipeline,
+  generateStackQuestionsPipeline,
   hasPendingFeatureClarification,
   hasPriorAssistantReplyInAnalisis,
   saveAnalisisDecisionAndAdvance,
+  verifyStackPipeline,
 } from "@/server/ai/pipeline";
 import { classifyUserIntent } from "@/server/ai/roles";
 import {
@@ -66,6 +68,7 @@ import {
   type ChatMessageRecord,
   type ErrorCardPayload,
 } from "@/types/project";
+import { parseStackConfirmPayload } from "@/types/stack";
 
 export const dynamic = "force-dynamic";
 
@@ -312,12 +315,18 @@ export async function POST(
   }
 
   const isFiturStage = project.stage === "fitur";
+  const isStackStage = project.stage === "stack";
+  const isVerifikasiStage = project.stage === "verifikasi";
 
   let run: ActiveAiRun;
   try {
     run = acquireProjectRun(db, {
       projectId,
-      role: isFiturStage ? "fitur" : "analis",
+      role: isFiturStage
+        ? "fitur"
+        : isStackStage || isVerifikasiStage
+          ? "arsitek"
+          : "analis",
       stage: project.stage,
       modelId: resolvedModelId,
       externalSignal: request.signal,
@@ -606,6 +615,82 @@ export async function POST(
             estimated: featureResult.usage.estimated,
           });
           writer.send("done", { messageId: featureResult.messageId });
+          return;
+        }
+
+        if (isStackStage) {
+          const wizardResult = await generateStackQuestionsPipeline({
+            db,
+            projectId,
+            modelId: resolvedModelId,
+            instruction: targetUserMessage.content_md.trim() || null,
+            originMessageId: targetUserMessage.id,
+            abortSignal: run.abortController.signal,
+            onProgress: (progress) => {
+              writer.send("progress", progress);
+            },
+          });
+
+          finishProjectRun(db, run, {
+            status: "selesai",
+            usage: wizardResult.usage,
+          });
+          runFinished = true;
+
+          writer.send("card", {
+            messageId: wizardResult.messageId,
+            cardType: "stack_wizard",
+            payload: wizardResult.payload,
+          });
+          writer.send("usage", {
+            in: wizardResult.usage.tokensIn,
+            out: wizardResult.usage.tokensOut,
+            estimated: wizardResult.usage.estimated,
+          });
+          writer.send("done", { messageId: wizardResult.messageId });
+          return;
+        }
+
+        if (isVerifikasiStage) {
+          const activeConfirmCard = getActiveCardMessage(
+            db,
+            projectId,
+            "stack_confirm"
+          );
+          const previousPayload = parseStackConfirmPayload(
+            activeConfirmCard?.payload_json
+          );
+
+          const verifyResult = await verifyStackPipeline({
+            db,
+            projectId,
+            modelId: resolvedModelId,
+            userChangeInstruction: targetUserMessage.content_md.trim() || null,
+            previousPayload,
+            originMessageId: targetUserMessage.id,
+            abortSignal: run.abortController.signal,
+            onProgress: (progress) => {
+              writer.send("progress", progress);
+            },
+          });
+
+          finishProjectRun(db, run, {
+            status: "selesai",
+            usage: verifyResult.usage,
+          });
+          runFinished = true;
+
+          writer.send("card", {
+            messageId: verifyResult.messageId,
+            cardType: "stack_confirm",
+            payload: verifyResult.payload,
+          });
+          writer.send("usage", {
+            in: verifyResult.usage.tokensIn,
+            out: verifyResult.usage.tokensOut,
+            estimated: verifyResult.usage.estimated,
+          });
+          writer.send("done", { messageId: verifyResult.messageId });
           return;
         }
 

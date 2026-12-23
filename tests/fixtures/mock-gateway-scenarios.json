@@ -42,41 +42,204 @@
       "stack_wizard": {
         "questions": [
           {
-            "id": "q1",
-            "title": "Stack utama aplikasi?",
+            "id": "stack_utama",
+            "title": "Stack utama aplikasi apa yang ingin digunakan?",
+            "help": "Memilih fondasi fullstack utama agar sesuai dengan fitur inti proyek.",
             "options": [
-              { "value": "nextjs", "label": "Next.js", "recommended": true },
-              { "value": "remix", "label": "Remix" }
+              {
+                "value": "nextjs",
+                "label": "Next.js (App Router)",
+                "description": "Fullstack TypeScript dalam satu repo dengan API routes terintegrasi.",
+                "recommended": true
+              },
+              {
+                "value": "remix",
+                "label": "React Router / Remix",
+                "description": "Berbasis standar web dengan loader dan action server yang ringkas."
+              },
+              {
+                "value": "sveltekit",
+                "label": "SvelteKit",
+                "description": "Ringan, cepat, dan minim boilerplate untuk aplikasi interaktif."
+              }
             ],
             "allowCustom": true
           },
           {
-            "id": "q2",
-            "title": "Database yang digunakan?",
+            "id": "frontend",
+            "title": "Pendekatan styling dan komponen UI mana yang dipilih?",
             "options": [
-              { "value": "sqlite", "label": "SQLite", "recommended": true },
-              { "value": "postgres", "label": "PostgreSQL" }
+              {
+                "value": "tailwind_radix",
+                "label": "Tailwind CSS + Radix UI",
+                "description": "Aksesibel secara default dan mudah dikustomisasi dengan token desain.",
+                "recommended": true
+              },
+              {
+                "value": "tailwind_only",
+                "label": "Tailwind CSS murni",
+                "description": "Kendali penuh tanpa pustaka primitif tambahan."
+              },
+              {
+                "value": "css_modules",
+                "label": "CSS Modules",
+                "description": "Gaya terisolasi per komponen tanpa utility class."
+              }
             ],
             "allowCustom": true
           },
           {
-            "id": "q3",
-            "title": "Strategi autentikasi?",
+            "id": "database",
+            "title": "Database mana yang paling cocok untuk kebutuhan data proyek?",
             "options": [
-              { "value": "password", "label": "Password bersama", "recommended": true },
-              { "value": "oauth", "label": "OAuth" }
+              {
+                "value": "sqlite",
+                "label": "SQLite + Drizzle ORM",
+                "description": "Sederhana, cepat, tanpa server database terpisah untuk skala kecil-menengah.",
+                "recommended": true
+              },
+              {
+                "value": "postgres",
+                "label": "PostgreSQL",
+                "description": "Cocok bila membutuhkan akses konkuren tinggi atau replikasi."
+              },
+              {
+                "value": "mysql",
+                "label": "MySQL / MariaDB",
+                "description": "Alternatif relasional populer di banyak penyedia hosting."
+              }
             ],
             "allowCustom": true
           },
           {
-            "id": "q4",
-            "title": "Bahasa pemrograman?",
+            "id": "autentikasi",
+            "title": "Strategi autentikasi apa yang dibutuhkan?",
             "options": [
-              { "value": "ts", "label": "TypeScript", "recommended": true },
-              { "value": "js", "label": "JavaScript" }
+              {
+                "value": "session_password",
+                "label": "Password + sesi cookie terenkripsi",
+                "description": "Praktis dan aman untuk aplikasi internal atau satu ruang kerja.",
+                "recommended": true
+              },
+              {
+                "value": "oauth",
+                "label": "OAuth (Google / GitHub)",
+                "description": "Memudahkan masuk tanpa mengelola password sendiri."
+              },
+              {
+                "value": "multi_account",
+                "label": "Akun email dan password per pengguna",
+                "description": "Mendukung peran dan data terpisah tiap anggota."
+              }
+            ],
+            "allowCustom": true
+          },
+          {
+            "id": "hosting",
+            "title": "Target hosting dan anggaran operasional?",
+            "options": [
+              {
+                "value": "vps_kecil",
+                "label": "VPS hemat atau server lokal",
+                "description": "Kontrol penuh atas penyimpanan lokal dan biaya tetap rendah.",
+                "recommended": true
+              },
+              {
+                "value": "paas_free",
+                "label": "PaaS tier gratis",
+                "description": "Deploy cepat tanpa mengelola server secara manual."
+              },
+              {
+                "value": "managed_cloud",
+                "label": "Cloud terkelola",
+                "description": "Skalabilitas tinggi dengan anggaran bulanan fleksibel."
+              }
+            ],
+            "allowCustom": true
+          },
+          {
+            "id": "agent_coding",
+            "title": "Agent coding utama yang akan dipakai saat implementasi?",
+            "options": [
+              {
+                "value": "claude_code",
+                "label": "Claude Code",
+                "description": "Format prompt bertahap dengan instruksi verifikasi ketat.",
+                "recommended": true
+              },
+              {
+                "value": "codex",
+                "label": "Codex",
+                "description": "Fokus eksekusi tugas modular dan pengujian otomatis."
+              },
+              {
+                "value": "cursor",
+                "label": "Cursor",
+                "description": "Interaktif di dalam editor untuk iterasi cepat."
+              }
             ],
             "allowCustom": true
           }
+        ]
+      },
+      "stack_candidates": {
+        "items": [
+          {
+            "layer": "Runtime",
+            "name": "Node.js",
+            "ecosystem": "runtime",
+            "purpose": "Runtime server JavaScript LTS",
+            "reason": "Stabil dan direkomendasikan untuk Next.js."
+          },
+          {
+            "layer": "Framework",
+            "name": "next",
+            "ecosystem": "npm",
+            "purpose": "Framework fullstack React",
+            "reason": "App Router dan API routes dalam satu repo."
+          },
+          {
+            "layer": "UI",
+            "name": "react",
+            "ecosystem": "npm",
+            "purpose": "Pustaka antarmuka pengguna",
+            "reason": "Dipakai bersama Next.js untuk komponen interaktif."
+          },
+          {
+            "layer": "UI Kit",
+            "name": "lucide-react",
+            "ecosystem": "npm",
+            "purpose": "Ikon antarmuka",
+            "reason": "Ikon ringan dan konsisten."
+          },
+          {
+            "layer": "Database",
+            "name": "SQLite",
+            "ecosystem": "lain",
+            "purpose": "Penyimpanan data lokal",
+            "reason": "Ringan tanpa server database terpisah."
+          }
+        ]
+      },
+      "stack_plan": {
+        "runtime": "Node.js 22.14.0 LTS",
+        "packageManager": "npm",
+        "rows": [
+          {
+            "layer": "Framework",
+            "choice": "next",
+            "version": "15.2.0",
+            "reason": "App Router dan API routes dalam satu repo."
+          }
+        ],
+        "routes": [
+          { "path": "/", "purpose": "Halaman utama aplikasi" },
+          { "path": "/items", "purpose": "Daftar dan pengelolaan data utama" },
+          { "path": "/settings", "purpose": "Pengaturan aplikasi" }
+        ],
+        "installCommand": "npm install -E next@15.2.0 react@19.0.0 lucide-react@0.475.0",
+        "notes": [
+          "Rencana stack disesuaikan dengan jawaban wizard pengguna."
         ]
       }
     }

@@ -43,3 +43,22 @@ export {
   type ApplyFeatureNotesResult,
   type ConfirmFinalFeaturesResult,
 } from "./fitur-final";
+export {
+  generateStackQuestionsPipeline,
+  STACK_WIZARD_SYSTEM_MARKER,
+  submitStackAnswers,
+  type GenerateStackQuestionsOptions,
+  type GenerateStackQuestionsResult,
+  type SubmitStackAnswersResult,
+} from "./stack";
+export {
+  approveStack,
+  markStackConfirmContinueUnverified,
+  MAX_REPLACEMENT_ROUNDS,
+  STACK_CANDIDATES_SYSTEM_MARKER,
+  STACK_PLAN_SYSTEM_MARKER,
+  verifyStackPipeline,
+  type ApproveStackResult,
+  type VerifyStackPipelineOptions,
+  type VerifyStackPipelineResult,
+} from "./stack-verify";
